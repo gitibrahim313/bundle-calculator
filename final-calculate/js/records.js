@@ -8,7 +8,7 @@
   const SYNC_DB_NAME = "stock_lot_file_sync_v1";
   const SYNC_STORE_NAME = "handles";
   const SYNC_HANDLE_KEY = "csv_handle";
-  const LOT_MAX_LENGTH = 24;
+  const LOT_MAX_LENGTH = 20;
 
   let editingEntryId = null;
   let editRecordColorOptions = [];
@@ -47,7 +47,7 @@
       ) {
         try {
           input.setSelectionRange(Math.min(start, next.length), Math.min(end, next.length));
-        } catch (_) {}
+        } catch (_) { }
       }
     }
     return next;
@@ -76,7 +76,7 @@
             if (db && !db.objectStoreNames.contains(SYNC_STORE_NAME)) {
               db.createObjectStore(SYNC_STORE_NAME);
             }
-          } catch (_) {}
+          } catch (_) { }
         };
         request.onsuccess = () => resolve(request.result || null);
         request.onerror = () => resolve(null);
@@ -98,7 +98,7 @@
         settled = true;
         try {
           db.close();
-        } catch (_) {}
+        } catch (_) { }
         resolve(ok);
       };
 
@@ -130,7 +130,7 @@
         settled = true;
         try {
           db.close();
-        } catch (_) {}
+        } catch (_) { }
         resolve(result || null);
       };
 
@@ -203,7 +203,7 @@
                 dom.fileSyncStatusText.textContent = `${baseText} Tap Save once to grant write access after reload.`;
               }
             })
-            .catch(() => {});
+            .catch(() => { });
         }
       } else {
         dom.fileSyncStatusText.textContent =
@@ -828,27 +828,221 @@
     return tr;
   }
 
+  function getEl(key) {
+    return dom[key] || (typeof document !== "undefined" ? document.getElementById(key) : null);
+  }
+
+  function populateFilterSelect(selectEl, defaultLabel, options) {
+    if (!selectEl) return;
+    const prevValue = selectEl.value || "";
+    selectEl.textContent = "";
+
+    const defaultOpt = document.createElement("option");
+    defaultOpt.value = "";
+    defaultOpt.textContent = defaultLabel;
+    selectEl.appendChild(defaultOpt);
+
+    options.forEach(({ value, label }) => {
+      const opt = document.createElement("option");
+      opt.value = value;
+      opt.textContent = label;
+      selectEl.appendChild(opt);
+    });
+
+    const hasPrev = options.some((item) => item.value === prevValue);
+    selectEl.value = hasPrev ? prevValue : "";
+  }
+
+  function populateFilterOptions() {
+    const lotSet = new Set();
+    const sizeSet = new Set();
+    const colorSet = new Set();
+    const dateSet = new Set();
+
+    state.entries.forEach((entry) => {
+      if (entry.lot) lotSet.add(String(entry.lot).trim());
+      if (entry.size) sizeSet.add(String(entry.size).trim().toUpperCase());
+      if (entry.colorName) colorSet.add(String(entry.colorName).trim());
+      if (entry.dateKey) dateSet.add(String(entry.dateKey).trim());
+    });
+
+    const sortAlphaNum = (a, b) => a.localeCompare(b, undefined, { numeric: true, sensitivity: "base" });
+
+    populateFilterSelect(
+      getEl("filterLotSelect"),
+      "All Lots",
+      Array.from(lotSet).sort(sortAlphaNum).map((v) => ({ value: v, label: v }))
+    );
+
+    populateFilterSelect(
+      getEl("filterSizeSelect"),
+      "All Sizes",
+      Array.from(sizeSet).sort(sortAlphaNum).map((v) => ({ value: v, label: v }))
+    );
+
+    populateFilterSelect(
+      getEl("filterColorSelect"),
+      "All Colors",
+      Array.from(colorSet).sort(sortAlphaNum).map((v) => ({ value: v, label: v }))
+    );
+
+    const todayKey = utils.getLocalDateKey();
+    const dateOptions = Array.from(dateSet)
+      .sort((a, b) => b.localeCompare(a))
+      .map((dateKey) => ({
+        value: dateKey,
+        label: dateKey === todayKey ? `Today (${dateKey})` : dateKey
+      }));
+
+    populateFilterSelect(getEl("filterDateSelect"), "All Dates", dateOptions);
+  }
+
+  function getActiveFilters() {
+    const searchInput = getEl("searchInput");
+    const lotSelect = getEl("filterLotSelect");
+    const sizeSelect = getEl("filterSizeSelect");
+    const colorSelect = getEl("filterColorSelect");
+    const dateSelect = getEl("filterDateSelect");
+    return {
+      query: (searchInput ? searchInput.value : "").trim().toLowerCase(),
+      lot: lotSelect ? lotSelect.value : "",
+      size: sizeSelect ? sizeSelect.value : "",
+      color: colorSelect ? colorSelect.value : "",
+      date: dateSelect ? dateSelect.value : ""
+    };
+  }
+
+  function updateFilterIndicators(totalCount, filteredCount) {
+    const filters = getActiveFilters();
+    const hasDropdownFilter = Boolean(filters.lot || filters.size || filters.color || filters.date);
+    const hasAnyFilter = hasDropdownFilter || Boolean(filters.query);
+
+    const clearSearchBtn = getEl("clearSearchBtn");
+    if (clearSearchBtn) {
+      clearSearchBtn.classList.toggle("hidden", !filters.query);
+    }
+
+    const filterActiveDot = getEl("filterActiveDot");
+    if (filterActiveDot) {
+      filterActiveDot.classList.toggle("hidden", !hasDropdownFilter);
+    }
+
+    const filterBtn = getEl("filterBtn");
+    const filterPanel = getEl("filterPanel");
+    if (filterBtn) {
+      const isOpen = filterPanel && !filterPanel.classList.contains("hidden");
+      const active = Boolean(isOpen || hasDropdownFilter);
+      filterBtn.classList.toggle("border-indigo-400", active);
+      filterBtn.classList.toggle("bg-indigo-50", active);
+      filterBtn.classList.toggle("hover:bg-indigo-100", active);
+      filterBtn.classList.toggle("text-indigo-700", active);
+      filterBtn.classList.toggle("border-slate-300", !active);
+      filterBtn.classList.toggle("bg-white", !active);
+      filterBtn.classList.toggle("hover:bg-slate-100", !active);
+      filterBtn.classList.toggle("text-slate-700", !active);
+    }
+
+    const filterMatchCount = getEl("filterMatchCount");
+    if (filterMatchCount) {
+      if (totalCount === 0) {
+        filterMatchCount.textContent = "No records saved yet";
+      } else if (hasAnyFilter) {
+        filterMatchCount.textContent = `Showing ${filteredCount} of ${totalCount} record(s)`;
+      } else {
+        filterMatchCount.textContent = `Showing all ${totalCount} record(s)`;
+      }
+    }
+  }
+
+  function resetAllFilters() {
+    const searchInput = getEl("searchInput");
+    const lotSelect = getEl("filterLotSelect");
+    const sizeSelect = getEl("filterSizeSelect");
+    const colorSelect = getEl("filterColorSelect");
+    const dateSelect = getEl("filterDateSelect");
+    if (searchInput) searchInput.value = "";
+    if (lotSelect) lotSelect.value = "";
+    if (sizeSelect) sizeSelect.value = "";
+    if (colorSelect) colorSelect.value = "";
+    if (dateSelect) dateSelect.value = "";
+    renderRecords();
+  }
+
+  function toggleFilterPanel() {
+    const filterPanel = getEl("filterPanel");
+    if (!filterPanel) return;
+    const willShow = filterPanel.classList.contains("hidden");
+    filterPanel.classList.toggle("hidden", !willShow);
+    const filterBtn = getEl("filterBtn");
+    if (filterBtn) {
+      filterBtn.setAttribute("aria-expanded", willShow ? "true" : "false");
+    }
+    updateFilterIndicators(state.entries.length, getFilteredEntries().length);
+  }
+
+  function handleSearchAction() {
+    const searchInput = getEl("searchInput");
+    const query = searchInput ? searchInput.value.trim() : "";
+    renderRecords();
+    if (!query) {
+      if (searchInput && typeof searchInput.focus === "function") {
+        searchInput.focus();
+      }
+      utils.showToast("Type Lot, Size, Color, or Date to search.", "info");
+      return;
+    }
+    const matches = getFilteredEntries().length;
+    utils.showToast(
+      matches > 0
+        ? `Found ${matches} matching record(s).`
+        : `No records matched "${query}".`,
+      matches > 0 ? "success" : "info"
+    );
+  }
+
+  function getFilteredEntries() {
+    const filters = getActiveFilters();
+    return state.entries.filter((entry) => {
+      if (filters.lot && String(entry.lot || "").trim() !== filters.lot) {
+        return false;
+      }
+      if (filters.size && String(entry.size || "").trim().toUpperCase() !== filters.size) {
+        return false;
+      }
+      if (filters.color && String(entry.colorName || "").trim() !== filters.color) {
+        return false;
+      }
+      if (filters.date && String(entry.dateKey || "").trim() !== filters.date) {
+        return false;
+      }
+      if (filters.query) {
+        const displayDate = entry.displayDateTime || utils.formatDateTime(entry.timestamp);
+        const haystack = [
+          entry.lot,
+          entry.size,
+          entry.colorName,
+          displayDate,
+          entry.dateKey || "",
+          String(entry.qty)
+        ]
+          .join(" ")
+          .toLowerCase();
+        if (!haystack.includes(filters.query)) {
+          return false;
+        }
+      }
+      return true;
+    });
+  }
+
   function renderRecords() {
     renderSummary();
+    populateFilterOptions();
+
+    const filtered = getFilteredEntries();
+    updateFilterIndicators(state.entries.length, filtered.length);
 
     if (!dom.entriesBody) return;
-
-    const query = (dom.searchInput ? dom.searchInput.value : "").trim().toLowerCase();
-    const filtered = query
-      ? state.entries.filter((entry) => {
-          const displayDate = entry.displayDateTime || utils.formatDateTime(entry.timestamp);
-          const haystack = [
-            entry.lot,
-            entry.size,
-            entry.colorName,
-            displayDate,
-            String(entry.qty)
-          ]
-            .join(" ")
-            .toLowerCase();
-          return haystack.includes(query);
-        })
-      : state.entries;
 
     dom.entriesBody.textContent = "";
 
@@ -864,7 +1058,7 @@
       } else {
         if (dom.emptyStateTitle) dom.emptyStateTitle.textContent = "No matching records";
         if (dom.emptyStateDesc) {
-          dom.emptyStateDesc.textContent = "Try a different Lot, Size, Color, or Date search.";
+          dom.emptyStateDesc.textContent = "Try clearing or changing your Search or Filter options.";
         }
       }
       return;
@@ -1196,8 +1390,7 @@
       () => {
         state.entries = [];
         persistEntries();
-        if (dom.searchInput) dom.searchInput.value = "";
-        renderRecords();
+        resetAllFilters();
 
         if (state.syncedFileHandle) {
           writeCsvToFileHandle(state.syncedFileHandle, { silent: true });
@@ -1306,8 +1499,49 @@
         saveEntry();
       });
     }
-    if (dom.searchInput) {
-      dom.searchInput.addEventListener("input", renderRecords);
+    const searchInput = getEl("searchInput");
+    if (searchInput) {
+      searchInput.addEventListener("input", renderRecords);
+      searchInput.addEventListener("keydown", (event) => {
+        if (event.key === "Enter") {
+          event.preventDefault();
+          handleSearchAction();
+        }
+      });
+    }
+    const clearSearchBtn = getEl("clearSearchBtn");
+    if (clearSearchBtn) {
+      clearSearchBtn.addEventListener("click", () => {
+        if (searchInput) {
+          searchInput.value = "";
+          if (typeof searchInput.focus === "function") {
+            searchInput.focus();
+          }
+        }
+        renderRecords();
+      });
+    }
+    const searchBtn = getEl("searchBtn");
+    if (searchBtn) {
+      searchBtn.addEventListener("click", handleSearchAction);
+    }
+    const filterBtn = getEl("filterBtn");
+    if (filterBtn) {
+      filterBtn.addEventListener("click", toggleFilterPanel);
+    }
+    [
+      getEl("filterLotSelect"),
+      getEl("filterSizeSelect"),
+      getEl("filterColorSelect"),
+      getEl("filterDateSelect")
+    ].forEach((selectEl) => {
+      if (selectEl) {
+        selectEl.addEventListener("change", renderRecords);
+      }
+    });
+    const resetFiltersBtn = getEl("resetFiltersBtn");
+    if (resetFiltersBtn) {
+      resetFiltersBtn.addEventListener("click", resetAllFilters);
     }
     if (dom.clearAllBtn) {
       dom.clearAllBtn.addEventListener("click", handleClearAll);
