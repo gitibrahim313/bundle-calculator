@@ -148,6 +148,9 @@
     "unlinkFileBtn",
     "fileSyncUnsupportedBox",
     "fallbackDownloadCsvBtn",
+    "shareCsvBtn",
+    "importCsvBtn",
+    "importCsvFileInput",
 
     // Gemini API key modal
     "apiKeyModal",

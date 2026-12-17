@@ -1,17 +1,17 @@
-const CACHE_NAME = "stock-lot-pwa-v5";
+const CACHE_NAME = "stock-lot-pwa-v6";
 
 const APP_SHELL_ASSETS = [
   "./",
   "./index.html",
   "./manifest.webmanifest",
-  "./css/styles.css?v=5",
-  "./js/config.js?v=5",
-  "./js/utils.js?v=5",
-  "./js/presets-keypad.js?v=5",
-  "./js/color-picker.js?v=5",
-  "./js/camera-ocr.js?v=5",
-  "./js/records.js?v=5",
-  "./js/app.js?v=5",
+  "./css/styles.css?v=6",
+  "./js/config.js?v=6",
+  "./js/utils.js?v=6",
+  "./js/presets-keypad.js?v=6",
+  "./js/color-picker.js?v=6",
+  "./js/camera-ocr.js?v=6",
+  "./js/records.js?v=6",
+  "./js/app.js?v=6",
   "./icons/icon-192.png",
   "./icons/icon-512.png",
   "./icons/apple-touch-icon.png",

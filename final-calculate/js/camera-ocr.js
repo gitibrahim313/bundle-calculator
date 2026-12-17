@@ -215,6 +215,52 @@
     utils.showToast("Gemini API key cleared.", "info");
   }
 
+  function compressImageDataUrl(dataUrl, fallbackMimeType, maxDimension = 1280) {
+    return new Promise((resolve) => {
+      const commaIdx = dataUrl.indexOf(",");
+      const fallbackBase64 = commaIdx !== -1 ? dataUrl.slice(commaIdx + 1) : "";
+      if (typeof Image === "undefined" || typeof document === "undefined") {
+        resolve({ base64: fallbackBase64, mimeType: fallbackMimeType });
+        return;
+      }
+
+      const img = new Image();
+      img.onload = () => {
+        try {
+          const origW = img.naturalWidth || img.width;
+          const origH = img.naturalHeight || img.height;
+          if (!origW || !origH) {
+            resolve({ base64: fallbackBase64, mimeType: fallbackMimeType });
+            return;
+          }
+
+          const scale = Math.min(1, maxDimension / Math.max(origW, origH));
+          const targetW = Math.max(1, Math.round(origW * scale));
+          const targetH = Math.max(1, Math.round(origH * scale));
+          const canvas = document.createElement("canvas");
+          canvas.width = targetW;
+          canvas.height = targetH;
+          const ctx = canvas.getContext("2d");
+          if (!ctx) {
+            resolve({ base64: fallbackBase64, mimeType: fallbackMimeType });
+            return;
+          }
+
+          ctx.drawImage(img, 0, 0, targetW, targetH);
+          const compressedUrl = canvas.toDataURL("image/jpeg", 0.84);
+          const outComma = compressedUrl.indexOf(",");
+          if (outComma !== -1) {
+            resolve({ base64: compressedUrl.slice(outComma + 1), mimeType: "image/jpeg" });
+            return;
+          }
+        } catch (_) {}
+        resolve({ base64: fallbackBase64, mimeType: fallbackMimeType });
+      };
+      img.onerror = () => resolve({ base64: fallbackBase64, mimeType: fallbackMimeType });
+      img.src = dataUrl;
+    });
+  }
+
   function handleFileInput(inputEl) {
     if (!inputEl || !inputEl.files || inputEl.files.length === 0) return;
 
@@ -228,7 +274,7 @@
     }
 
     const reader = new FileReader();
-    reader.onload = () => {
+    reader.onload = async () => {
       const result = typeof reader.result === "string" ? reader.result : "";
       const commaIdx = result.indexOf(",");
       if (commaIdx === -1) {
@@ -237,11 +283,11 @@
       }
 
       const header = result.slice(0, commaIdx);
-      const base64 = result.slice(commaIdx + 1);
       const mimeMatch = header.match(/data:([^;]+);/i);
-      const mimeType = file.type || (mimeMatch ? mimeMatch[1] : "image/jpeg");
+      const rawMimeType = file.type || (mimeMatch ? mimeMatch[1] : "image/jpeg");
+      const prepared = await compressImageDataUrl(result, rawMimeType, 1280);
 
-      runLabelOcr(base64, mimeType, triggerSource);
+      runLabelOcr(prepared.base64, prepared.mimeType, triggerSource);
     };
     reader.onerror = () => {
       utils.showToast("Failed to load image file.", "error");

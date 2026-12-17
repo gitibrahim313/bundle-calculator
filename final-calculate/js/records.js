@@ -53,58 +53,7 @@
     return next;
   }
 
-  function getAndroidBridge() {
-    return typeof window !== "undefined" && window.AndroidStockBridge ? window.AndroidStockBridge : null;
-  }
-
-  function createAndroidHandle(name, initialText) {
-    const bridge = getAndroidBridge();
-    return {
-      name: name || "stock-lot-records.csv",
-      isAndroidBridge: true,
-      async queryPermission() { return "granted"; },
-      async requestPermission() { return "granted"; },
-      async getFile() {
-        return { async text() { return initialText || ""; } };
-      },
-      async createWritable() {
-        let buffer = "";
-        return {
-          async write(data) { buffer = String(data ?? ""); },
-          async close() {
-            if (!bridge || !bridge.writeLinkedCsv(buffer)) {
-              throw new Error("Android write failed");
-            }
-          }
-        };
-      }
-    };
-  }
-
-  function callAndroidPicker(methodName, ...args) {
-    const bridge = getAndroidBridge();
-    if (!bridge || typeof bridge[methodName] !== "function") {
-      return Promise.resolve({ ok: false, error: "unavailable" });
-    }
-    return new Promise((resolve) => {
-      const cbName = "__stockAndroidCb_" + Date.now() + "_" + Math.random().toString(36).slice(2, 6);
-      window[cbName] = (result) => {
-        try { delete window[cbName]; } catch (_) { window[cbName] = undefined; }
-        resolve(result || { ok: false, error: "empty" });
-      };
-      try {
-        bridge[methodName](...args, cbName);
-      } catch (err) {
-        try { delete window[cbName]; } catch (_) { window[cbName] = undefined; }
-        resolve({ ok: false, error: "invoke_failed" });
-      }
-    });
-  }
-
   function isFileSystemSyncSupported() {
-    if (getAndroidBridge()) {
-      return true;
-    }
     return (
       typeof window !== "undefined" &&
       window.isSecureContext !== false &&
@@ -223,12 +172,20 @@
   function refreshFileSyncModalUI() {
     const supported = isFileSystemSyncSupported();
 
-    if (dom.fileSyncSupportedBox) {
-      dom.fileSyncSupportedBox.classList.toggle("hidden", !supported);
+    const fileSyncSupportedBox = getEl("fileSyncSupportedBox");
+    const fileSyncUnsupportedBox = getEl("fileSyncUnsupportedBox");
+    if (fileSyncSupportedBox) {
+      fileSyncSupportedBox.classList.toggle("hidden", !supported);
     }
-    if (dom.fileSyncUnsupportedBox) {
-      dom.fileSyncUnsupportedBox.classList.toggle("hidden", supported);
+    if (fileSyncUnsupportedBox) {
+      fileSyncUnsupportedBox.classList.toggle("hidden", supported);
     }
+
+    const shareCsvBtn = getEl("shareCsvBtn");
+    if (shareCsvBtn) {
+      shareCsvBtn.classList.toggle("hidden", !canShareCsvFiles());
+    }
+
     if (!supported) return;
 
     const handle = state.syncedFileHandle;
@@ -270,30 +227,11 @@
     if (dom.fileSyncModal && !dom.fileSyncModal.classList.contains("hidden")) {
       refreshFileSyncModalUI();
     }
-    if (state.syncedFileHandle && state.syncedFileHandle.isAndroidBridge) {
-      await saveHandleToIndexedDb(null);
-      return;
-    }
     await saveHandleToIndexedDb(state.syncedFileHandle);
   }
 
   async function restoreSyncedFileHandle() {
     const startEpoch = handleChangeEpoch;
-    const bridge = getAndroidBridge();
-    if (bridge && typeof bridge.getLinkedFileName === "function") {
-      try {
-        const linkedName = bridge.getLinkedFileName();
-        if (linkedName && startEpoch === handleChangeEpoch && !state.syncedFileHandle) {
-          state.syncedFileHandle = createAndroidHandle(linkedName, "");
-          updateLinkedFileUI();
-          if (dom.fileSyncModal && !dom.fileSyncModal.classList.contains("hidden")) {
-            refreshFileSyncModalUI();
-          }
-          return;
-        }
-      } catch (_) {}
-    }
-
     const savedHandle = await loadHandleFromIndexedDb();
     if (startEpoch !== handleChangeEpoch || state.syncedFileHandle) {
       return;
@@ -339,11 +277,6 @@
 
   function downloadCsvFile(csvContent) {
     const filename = `stock-lot-records-${utils.getLocalDateKey()}.csv`;
-    const bridge = getAndroidBridge();
-    if (bridge && typeof bridge.saveSnapshotCsv === "function") {
-      callAndroidPicker("saveSnapshotCsv", filename, csvContent);
-      return;
-    }
     const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
     const url = URL.createObjectURL(blob);
     const link = document.createElement("a");
@@ -1268,42 +1201,30 @@
   }
 
   async function handleLinkExistingFile() {
-    const bridge = getAndroidBridge();
-    if (!isFileSystemSyncSupported() || (!bridge && typeof window.showOpenFilePicker !== "function")) {
+    if (!isFileSystemSyncSupported() || typeof window.showOpenFilePicker !== "function") {
       refreshFileSyncModalUI();
       utils.showToast("Linking an existing file is not supported in this browser context.", "warning");
       return;
     }
 
     let handle = null;
-    if (bridge) {
-      const res = await callAndroidPicker("pickExistingCsv");
-      if (!res || !res.ok) {
-        if (res && res.error !== "cancelled") {
-          utils.showToast("Could not open CSV file.", "warning");
-        }
+    try {
+      const picked = await window.showOpenFilePicker({
+        multiple: false,
+        types: [
+          {
+            description: "CSV Spreadsheet",
+            accept: { "text/csv": [".csv"] }
+          }
+        ]
+      });
+      handle = Array.isArray(picked) ? picked[0] : picked;
+    } catch (err) {
+      if (err && err.name === "AbortError") {
         return;
       }
-      handle = createAndroidHandle(res.name, res.content || "");
-    } else {
-      try {
-        const picked = await window.showOpenFilePicker({
-          multiple: false,
-          types: [
-            {
-              description: "CSV Spreadsheet",
-              accept: { "text/csv": [".csv"] }
-            }
-          ]
-        });
-        handle = Array.isArray(picked) ? picked[0] : picked;
-      } catch (err) {
-        if (err && err.name === "AbortError") {
-          return;
-        }
-        utils.showToast("Could not open file picker.", "warning");
-        return;
-      }
+      utils.showToast("Could not open file picker.", "warning");
+      return;
     }
 
     if (!handle) return;
@@ -1332,9 +1253,7 @@
           "Merge Existing CSV?",
           `"${handle.name || "This CSV file"}" already has ${extraFromFile.length} other record(s). Merge them with your current ${state.entries.length} record(s) and save to this same file?`,
           async () => {
-            state.entries = [...state.entries, ...extraFromFile];
-            persistEntries();
-            renderRecords();
+            mergeParsedCsvEntries(extraFromFile);
             const wrote = await writeCsvToFileHandle(handle, { silent: false });
             if (wrote) {
               await setSyncedFileHandle(handle);
@@ -1396,33 +1315,16 @@
   }
 
   async function handleCreateSyncFile() {
-    const bridge = getAndroidBridge();
-    if (!isFileSystemSyncSupported() || (!bridge && typeof window.showSaveFilePicker !== "function")) {
+    if (!isFileSystemSyncSupported() || typeof window.showSaveFilePicker !== "function") {
       refreshFileSyncModalUI();
       utils.showToast("Creating a synced file is not supported in this browser context.", "warning");
-      return;
-    }
-
-    const suggestedName = `stock-lot-records-${utils.getLocalDateKey()}.csv`;
-    if (bridge) {
-      const res = await callAndroidPicker("createCsvFile", suggestedName, buildCsvString());
-      if (!res || !res.ok) {
-        if (res && res.error !== "cancelled") {
-          utils.showToast("Could not create CSV file.", "warning");
-        }
-        return;
-      }
-      const androidHandle = createAndroidHandle(res.name || suggestedName, "");
-      await setSyncedFileHandle(androidHandle);
-      closeFileSyncModal();
-      utils.showToast(`Created & linked ${androidHandle.name}.`, "success");
       return;
     }
 
     let handle = null;
     try {
       handle = await window.showSaveFilePicker({
-        suggestedName,
+        suggestedName: `stock-lot-records-${utils.getLocalDateKey()}.csv`,
         types: [
           {
             description: "CSV Spreadsheet",
@@ -1449,12 +1351,100 @@
   }
 
   async function handleUnlinkFile() {
-    const bridge = getAndroidBridge();
-    if (bridge && typeof bridge.unlinkCsvFile === "function") {
-      try { bridge.unlinkCsvFile(); } catch (_) {}
-    }
     await setSyncedFileHandle(null);
     utils.showToast("Linked CSV file unlinked.", "info");
+  }
+
+  function canShareCsvFiles() {
+    if (
+      typeof navigator === "undefined" ||
+      typeof navigator.share !== "function" ||
+      typeof File === "undefined"
+    ) {
+      return false;
+    }
+    if (typeof navigator.canShare !== "function") {
+      return true;
+    }
+    try {
+      const sample = new File(["lot\n"], "test.csv", { type: "text/csv" });
+      return navigator.canShare({ files: [sample] });
+    } catch (_) {
+      return false;
+    }
+  }
+
+  function mergeParsedCsvEntries(parsedEntries) {
+    if (!Array.isArray(parsedEntries) || parsedEntries.length === 0) {
+      return { addedCount: 0, totalCount: state.entries.length };
+    }
+    if (state.entries.length === 0) {
+      state.entries = parsedEntries.slice();
+      persistEntries();
+      renderRecords();
+      return { addedCount: parsedEntries.length, totalCount: state.entries.length };
+    }
+
+    const existingSigs = new Set(state.entries.map(entrySignature));
+    const extraFromFile = parsedEntries.filter((item) => !existingSigs.has(entrySignature(item)));
+    if (extraFromFile.length > 0) {
+      state.entries = [...state.entries, ...extraFromFile];
+      persistEntries();
+      renderRecords();
+    }
+    return { addedCount: extraFromFile.length, totalCount: state.entries.length };
+  }
+
+  async function handleShareCsv() {
+    if (state.entries.length === 0) {
+      utils.showToast("No records to share yet.", "info");
+      return;
+    }
+    if (!canShareCsvFiles()) {
+      handleFallbackDownloadCsv();
+      return;
+    }
+
+    const filename = `stock-lot-records-${utils.getLocalDateKey()}.csv`;
+    const file = new File([buildCsvString()], filename, { type: "text/csv" });
+    try {
+      await navigator.share({
+        title: "Stock & Lot Records",
+        files: [file]
+      });
+      closeFileSyncModal();
+    } catch (err) {
+      if (err && err.name === "AbortError") {
+        return;
+      }
+      handleFallbackDownloadCsv();
+    }
+  }
+
+  function handleImportCsvFile(inputEl) {
+    if (!inputEl || !inputEl.files || inputEl.files.length === 0) return;
+    const file = inputEl.files[0];
+    const reader = new FileReader();
+    reader.onload = () => {
+      const parsed = parseCsvToEntries(typeof reader.result === "string" ? reader.result : "");
+      if (parsed.entries.length === 0) {
+        utils.showToast("No valid records found in selected CSV.", "warning");
+        return;
+      }
+      const { addedCount } = mergeParsedCsvEntries(parsed.entries);
+      closeFileSyncModal();
+      utils.showToast(
+        addedCount > 0
+          ? `Imported ${addedCount} record(s) from ${file.name || "CSV"}.`
+          : `All ${parsed.entries.length} record(s) from ${file.name || "CSV"} are already listed.`,
+        "success"
+      );
+    };
+    reader.onerror = () => {
+      utils.showToast("Failed to read CSV file.", "error");
+    };
+    reader.readAsText(file);
+    inputEl.value = "";
   }
 
   function handleFallbackDownloadCsv() {
@@ -1617,8 +1607,24 @@
     if (dom.unlinkFileBtn) {
       dom.unlinkFileBtn.addEventListener("click", handleUnlinkFile);
     }
-    if (dom.fallbackDownloadCsvBtn) {
-      dom.fallbackDownloadCsvBtn.addEventListener("click", handleFallbackDownloadCsv);
+    const fallbackDownloadCsvBtn = getEl("fallbackDownloadCsvBtn");
+    if (fallbackDownloadCsvBtn) {
+      fallbackDownloadCsvBtn.addEventListener("click", handleFallbackDownloadCsv);
+    }
+    const shareCsvBtn = getEl("shareCsvBtn");
+    if (shareCsvBtn) {
+      shareCsvBtn.addEventListener("click", handleShareCsv);
+    }
+    const importCsvBtn = getEl("importCsvBtn");
+    const importCsvFileInput = getEl("importCsvFileInput");
+    if (importCsvBtn && importCsvFileInput) {
+      importCsvBtn.addEventListener("click", () => {
+        importCsvFileInput.value = "";
+        importCsvFileInput.click();
+      });
+      importCsvFileInput.addEventListener("change", () => {
+        handleImportCsvFile(importCsvFileInput);
+      });
     }
   }
 

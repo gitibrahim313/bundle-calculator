@@ -18,7 +18,7 @@
   <script src="https://cdn.tailwindcss.com"></script>
   <!-- Google Font: Inter -->
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="css/styles.css?v=5" />
+  <link rel="stylesheet" href="css/styles.css?v=6" />
 </head>
 
 <body class="min-h-[100dvh] text-slate-800 antialiased select-none flex flex-col">
@@ -664,10 +664,21 @@
             </p>
           </div>
 
-          <button type="button" id="fallbackDownloadCsvBtn"
-            class="w-full h-[32px] px-3 text-xs font-semibold text-white bg-emerald-600 hover:bg-emerald-700 active:scale-[0.99] rounded-lg shadow-sm transition">
-            Download Snapshot CSV
-          </button>
+          <div class="space-y-1.5">
+            <button type="button" id="fallbackDownloadCsvBtn"
+              class="w-full h-[32px] px-3 text-xs font-semibold text-white bg-emerald-600 hover:bg-emerald-700 active:scale-[0.99] rounded-lg shadow-sm transition">
+              Download Snapshot CSV
+            </button>
+            <button type="button" id="shareCsvBtn"
+              class="hidden w-full h-[32px] px-3 text-xs font-semibold text-white bg-indigo-600 hover:bg-indigo-700 active:scale-[0.99] rounded-lg shadow-sm transition">
+              Share / Save to Excel App
+            </button>
+            <button type="button" id="importCsvBtn"
+              class="w-full h-[30px] px-3 text-[11px] font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 active:scale-[0.99] border border-slate-300 rounded-lg transition">
+              Import Existing CSV
+            </button>
+            <input type="file" id="importCsvFileInput" accept=".csv,text/csv" class="hidden" />
+          </div>
         </div>
       </div>
 
@@ -752,13 +763,13 @@
   <!-- =================================================================== -->
   <!-- MODULAR SCRIPTS (classic defer for file:// & HTTP compatibility)    -->
   <!-- =================================================================== -->
-  <script defer src="js/config.js?v=5"></script>
-  <script defer src="js/utils.js?v=5"></script>
-  <script defer src="js/presets-keypad.js?v=5"></script>
-  <script defer src="js/color-picker.js?v=5"></script>
-  <script defer src="js/camera-ocr.js?v=5"></script>
-  <script defer src="js/records.js?v=5"></script>
-  <script defer src="js/app.js?v=5"></script>
+  <script defer src="js/config.js?v=6"></script>
+  <script defer src="js/utils.js?v=6"></script>
+  <script defer src="js/presets-keypad.js?v=6"></script>
+  <script defer src="js/color-picker.js?v=6"></script>
+  <script defer src="js/camera-ocr.js?v=6"></script>
+  <script defer src="js/records.js?v=6"></script>
+  <script defer src="js/app.js?v=6"></script>
 </body>
 
 </html>
