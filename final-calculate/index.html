@@ -4,13 +4,21 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport"
-    content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+    content="width=device-width, initial-scale=1.0, minimum-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#4f46e5" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <meta name="apple-mobile-web-app-title" content="Stock Lot" />
   <title>Stock &amp; Lot Entry</title>
+  <link rel="manifest" href="manifest.webmanifest" />
+  <link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png" />
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png" />
   <!-- Tailwind CSS -->
   <script src="https://cdn.tailwindcss.com"></script>
   <!-- Google Font: Inter -->
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="css/styles.css?v=3" />
+  <link rel="stylesheet" href="css/styles.css?v=5" />
 </head>
 
 <body class="min-h-[100dvh] text-slate-800 antialiased select-none flex flex-col">
@@ -23,6 +31,22 @@
   <!-- TAB 1: ENTRY (PURE CALCULATOR)                                      -->
   <!-- =================================================================== -->
   <section id="tabEntry" class="max-w-md w-full mx-auto px-2.5 pt-2.5 pb-4 flex-grow">
+    <!-- Optional PWA Install Bar (shown when installable on mobile) -->
+    <div id="installBanner"
+      class="hidden mb-2 bg-indigo-600 text-white rounded-xl px-3 py-2 flex items-center justify-between gap-2 shadow-sm">
+      <div class="flex items-center gap-2 min-w-0">
+        <img src="icons/icon-192.png" alt="Stock Lot" class="w-6 h-6 rounded-md shrink-0 bg-white/10" />
+        <div class="min-w-0">
+          <p class="text-[11px] font-bold leading-tight truncate">Stock &amp; Lot App</p>
+          <p class="text-[9px] text-indigo-100 leading-tight truncate">Install on your phone for offline use</p>
+        </div>
+      </div>
+      <button type="button" id="installAppBtn"
+        class="h-[26px] px-2.5 bg-white text-indigo-700 hover:bg-indigo-50 active:scale-95 text-[11px] font-bold rounded-md shrink-0 transition">
+        Install
+      </button>
+    </div>
+
     <form id="entryForm" class="bg-white rounded-xl p-3 border border-slate-200 shadow-sm space-y-2.5" novalidate>
 
       <!-- Scan & Upload Buttons (Above 1. Lot / Line No.) -->
@@ -728,13 +752,13 @@
   <!-- =================================================================== -->
   <!-- MODULAR SCRIPTS (classic defer for file:// & HTTP compatibility)    -->
   <!-- =================================================================== -->
-  <script defer src="js/config.js?v=3"></script>
-  <script defer src="js/utils.js?v=3"></script>
-  <script defer src="js/presets-keypad.js?v=3"></script>
-  <script defer src="js/color-picker.js?v=3"></script>
-  <script defer src="js/camera-ocr.js?v=3"></script>
-  <script defer src="js/records.js?v=4"></script>
-  <script defer src="js/app.js?v=3"></script>
+  <script defer src="js/config.js?v=5"></script>
+  <script defer src="js/utils.js?v=5"></script>
+  <script defer src="js/presets-keypad.js?v=5"></script>
+  <script defer src="js/color-picker.js?v=5"></script>
+  <script defer src="js/camera-ocr.js?v=5"></script>
+  <script defer src="js/records.js?v=5"></script>
+  <script defer src="js/app.js?v=5"></script>
 </body>
 
 </html>

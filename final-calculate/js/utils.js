@@ -329,6 +329,52 @@
     }
   }
 
+  /**
+   * Prevent pinch-zoom, Safari gesture-zoom, and Ctrl/Cmd browser zoom on mobile/desktop.
+   */
+  function initNoZoomGuard() {
+    if (typeof document === "undefined" || typeof document.addEventListener !== "function") {
+      return;
+    }
+
+    const blockEvent = (event) => {
+      if (event && event.cancelable !== false) {
+        event.preventDefault();
+      }
+    };
+
+    ["gesturestart", "gesturechange", "gestureend"].forEach((evtName) => {
+      document.addEventListener(evtName, blockEvent, { passive: false });
+    });
+
+    const blockMultiTouch = (event) => {
+      if (event && event.touches && event.touches.length > 1) {
+        blockEvent(event);
+      }
+    };
+    document.addEventListener("touchstart", blockMultiTouch, { passive: false });
+    document.addEventListener("touchmove", blockMultiTouch, { passive: false });
+
+    document.addEventListener(
+      "wheel",
+      (event) => {
+        if (event && event.ctrlKey) {
+          blockEvent(event);
+        }
+      },
+      { passive: false }
+    );
+
+    document.addEventListener("keydown", (event) => {
+      if (!event || !(event.ctrlKey || event.metaKey)) {
+        return;
+      }
+      if (event.key === "+" || event.key === "-" || event.key === "=" || event.key === "0") {
+        blockEvent(event);
+      }
+    });
+  }
+
   app.utils = {
     safeGetItem,
     safeSetItem,
@@ -342,6 +388,7 @@
     showToast,
     openConfirmModal,
     closeConfirmModal,
-    initModalListeners
+    initModalListeners,
+    initNoZoomGuard
   };
 })();

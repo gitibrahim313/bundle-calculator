@@ -36,6 +36,8 @@
     "galleryFileInput",
 
     // Entry tab
+    "installBanner",
+    "installAppBtn",
     "tabEntry",
     "entryForm",
     "scanBtn",

@@ -246,6 +246,59 @@
     return null;
   }
 
+  let deferredInstallPrompt = null;
+
+  function initPwaSupport() {
+    if (typeof window === "undefined") {
+      return;
+    }
+
+    const isHttp =
+      window.location &&
+      (window.location.protocol === "http:" || window.location.protocol === "https:");
+
+    if (
+      isHttp &&
+      typeof navigator !== "undefined" &&
+      "serviceWorker" in navigator &&
+      typeof navigator.serviceWorker.register === "function"
+    ) {
+      navigator.serviceWorker.register("./sw.js").catch(() => {});
+    }
+
+    if (typeof window.addEventListener === "function") {
+      window.addEventListener("beforeinstallprompt", (event) => {
+        event.preventDefault();
+        deferredInstallPrompt = event;
+        if (dom.installBanner) {
+          dom.installBanner.classList.remove("hidden");
+        }
+      });
+
+      window.addEventListener("appinstalled", () => {
+        deferredInstallPrompt = null;
+        if (dom.installBanner) {
+          dom.installBanner.classList.add("hidden");
+        }
+        utils.showToast("App installed!", "success");
+      });
+    }
+
+    if (dom.installAppBtn) {
+      dom.installAppBtn.addEventListener("click", async () => {
+        if (!deferredInstallPrompt) return;
+        try {
+          deferredInstallPrompt.prompt();
+          await deferredInstallPrompt.userChoice;
+        } catch (_) {}
+        deferredInstallPrompt = null;
+        if (dom.installBanner) {
+          dom.installBanner.classList.add("hidden");
+        }
+      });
+    }
+  }
+
   /**
    * Initialize application state, modules, navigation listeners, and persisted UI state.
    */
@@ -256,9 +309,13 @@
     state.sizePresets = restorePresetList(STORAGE_KEYS.SIZE_PRESETS_KEY, PRESETS.SIZES, normalizeSizePreset);
     state.qtyPresets = restorePresetList(STORAGE_KEYS.QTY_PRESETS_KEY, PRESETS.QTYS, normalizeQtyPreset);
 
+    if (typeof utils.initNoZoomGuard === "function") {
+      utils.initNoZoomGuard();
+    }
     if (typeof utils.initModalListeners === "function") {
       utils.initModalListeners();
     }
+    initPwaSupport();
     if (app.presetsKeypad && typeof app.presetsKeypad.initPresetsKeypad === "function") {
       app.presetsKeypad.initPresetsKeypad();
     }
