@@ -734,6 +734,32 @@
     return true;
   }
 
+  function createActionButton({ label, title, className, pathD, onClick }) {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = `inline-flex items-center justify-center p-1 rounded active:scale-95 transition ${className}`;
+    btn.title = title;
+    btn.setAttribute("aria-label", label);
+
+    const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    svg.setAttribute("class", "w-3.5 h-3.5");
+    svg.setAttribute("fill", "none");
+    svg.setAttribute("stroke", "currentColor");
+    svg.setAttribute("viewBox", "0 0 24 24");
+    svg.setAttribute("aria-hidden", "true");
+
+    const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
+    path.setAttribute("stroke-linecap", "round");
+    path.setAttribute("stroke-linejoin", "round");
+    path.setAttribute("stroke-width", "2");
+    path.setAttribute("d", pathD);
+
+    svg.appendChild(path);
+    btn.appendChild(svg);
+    btn.addEventListener("click", onClick);
+    return btn;
+  }
+
   function createRecordRow(entry, rowNumber) {
     const tr = document.createElement("tr");
     tr.className = "bg-slate-50/75 hover:bg-indigo-50/40 transition";
@@ -800,24 +826,20 @@
     const actionWrap = document.createElement("div");
     actionWrap.className = "inline-flex items-center justify-center gap-1";
 
-    const editBtn = document.createElement("button");
-    editBtn.type = "button";
-    editBtn.className =
-      "inline-flex items-center justify-center px-1.5 py-0.5 rounded text-[10px] font-semibold text-indigo-600 hover:bg-indigo-100 active:scale-95 transition";
-    editBtn.setAttribute("aria-label", `Edit Lot ${entry.lot || ""} entry`);
-    editBtn.textContent = "Edit";
-    editBtn.addEventListener("click", () => {
-      openEditRecordModal(entry.id);
+    const editBtn = createActionButton({
+      label: `Edit Lot ${entry.lot || ""} entry`,
+      title: "Edit",
+      className: "text-indigo-600 hover:bg-indigo-100",
+      pathD: "M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z",
+      onClick: () => openEditRecordModal(entry.id)
     });
 
-    const delBtn = document.createElement("button");
-    delBtn.type = "button";
-    delBtn.className =
-      "inline-flex items-center justify-center px-1.5 py-0.5 rounded text-[10px] font-semibold text-rose-600 hover:bg-rose-100 active:scale-95 transition";
-    delBtn.setAttribute("aria-label", `Delete Lot ${entry.lot || ""} entry`);
-    delBtn.textContent = "Del";
-    delBtn.addEventListener("click", () => {
-      deleteEntry(entry.id);
+    const delBtn = createActionButton({
+      label: `Delete Lot ${entry.lot || ""} entry`,
+      title: "Delete",
+      className: "text-rose-600 hover:bg-rose-100",
+      pathD: "M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16",
+      onClick: () => deleteEntry(entry.id)
     });
 
     actionWrap.appendChild(editBtn);
