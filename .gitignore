@@ -1,0 +1,5 @@
+android-app/build/
+android-app/assets/
+android-app/res/mipmap-xxxhdpi/
+*.idsig
+

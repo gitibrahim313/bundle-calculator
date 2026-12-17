@@ -53,7 +53,58 @@
     return next;
   }
 
+  function getAndroidBridge() {
+    return typeof window !== "undefined" && window.AndroidStockBridge ? window.AndroidStockBridge : null;
+  }
+
+  function createAndroidHandle(name, initialText) {
+    const bridge = getAndroidBridge();
+    return {
+      name: name || "stock-lot-records.csv",
+      isAndroidBridge: true,
+      async queryPermission() { return "granted"; },
+      async requestPermission() { return "granted"; },
+      async getFile() {
+        return { async text() { return initialText || ""; } };
+      },
+      async createWritable() {
+        let buffer = "";
+        return {
+          async write(data) { buffer = String(data ?? ""); },
+          async close() {
+            if (!bridge || !bridge.writeLinkedCsv(buffer)) {
+              throw new Error("Android write failed");
+            }
+          }
+        };
+      }
+    };
+  }
+
+  function callAndroidPicker(methodName, ...args) {
+    const bridge = getAndroidBridge();
+    if (!bridge || typeof bridge[methodName] !== "function") {
+      return Promise.resolve({ ok: false, error: "unavailable" });
+    }
+    return new Promise((resolve) => {
+      const cbName = "__stockAndroidCb_" + Date.now() + "_" + Math.random().toString(36).slice(2, 6);
+      window[cbName] = (result) => {
+        try { delete window[cbName]; } catch (_) { window[cbName] = undefined; }
+        resolve(result || { ok: false, error: "empty" });
+      };
+      try {
+        bridge[methodName](...args, cbName);
+      } catch (err) {
+        try { delete window[cbName]; } catch (_) { window[cbName] = undefined; }
+        resolve({ ok: false, error: "invoke_failed" });
+      }
+    });
+  }
+
   function isFileSystemSyncSupported() {
+    if (getAndroidBridge()) {
+      return true;
+    }
     return (
       typeof window !== "undefined" &&
       window.isSecureContext !== false &&
@@ -219,11 +270,30 @@
     if (dom.fileSyncModal && !dom.fileSyncModal.classList.contains("hidden")) {
       refreshFileSyncModalUI();
     }
+    if (state.syncedFileHandle && state.syncedFileHandle.isAndroidBridge) {
+      await saveHandleToIndexedDb(null);
+      return;
+    }
     await saveHandleToIndexedDb(state.syncedFileHandle);
   }
 
   async function restoreSyncedFileHandle() {
     const startEpoch = handleChangeEpoch;
+    const bridge = getAndroidBridge();
+    if (bridge && typeof bridge.getLinkedFileName === "function") {
+      try {
+        const linkedName = bridge.getLinkedFileName();
+        if (linkedName && startEpoch === handleChangeEpoch && !state.syncedFileHandle) {
+          state.syncedFileHandle = createAndroidHandle(linkedName, "");
+          updateLinkedFileUI();
+          if (dom.fileSyncModal && !dom.fileSyncModal.classList.contains("hidden")) {
+            refreshFileSyncModalUI();
+          }
+          return;
+        }
+      } catch (_) {}
+    }
+
     const savedHandle = await loadHandleFromIndexedDb();
     if (startEpoch !== handleChangeEpoch || state.syncedFileHandle) {
       return;
@@ -269,6 +339,11 @@
 
   function downloadCsvFile(csvContent) {
     const filename = `stock-lot-records-${utils.getLocalDateKey()}.csv`;
+    const bridge = getAndroidBridge();
+    if (bridge && typeof bridge.saveSnapshotCsv === "function") {
+      callAndroidPicker("saveSnapshotCsv", filename, csvContent);
+      return;
+    }
     const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
     const url = URL.createObjectURL(blob);
     const link = document.createElement("a");
@@ -1193,30 +1268,42 @@
   }
 
   async function handleLinkExistingFile() {
-    if (!isFileSystemSyncSupported() || typeof window.showOpenFilePicker !== "function") {
+    const bridge = getAndroidBridge();
+    if (!isFileSystemSyncSupported() || (!bridge && typeof window.showOpenFilePicker !== "function")) {
       refreshFileSyncModalUI();
       utils.showToast("Linking an existing file is not supported in this browser context.", "warning");
       return;
     }
 
     let handle = null;
-    try {
-      const picked = await window.showOpenFilePicker({
-        multiple: false,
-        types: [
-          {
-            description: "CSV Spreadsheet",
-            accept: { "text/csv": [".csv"] }
-          }
-        ]
-      });
-      handle = Array.isArray(picked) ? picked[0] : picked;
-    } catch (err) {
-      if (err && err.name === "AbortError") {
+    if (bridge) {
+      const res = await callAndroidPicker("pickExistingCsv");
+      if (!res || !res.ok) {
+        if (res && res.error !== "cancelled") {
+          utils.showToast("Could not open CSV file.", "warning");
+        }
         return;
       }
-      utils.showToast("Could not open file picker.", "warning");
-      return;
+      handle = createAndroidHandle(res.name, res.content || "");
+    } else {
+      try {
+        const picked = await window.showOpenFilePicker({
+          multiple: false,
+          types: [
+            {
+              description: "CSV Spreadsheet",
+              accept: { "text/csv": [".csv"] }
+            }
+          ]
+        });
+        handle = Array.isArray(picked) ? picked[0] : picked;
+      } catch (err) {
+        if (err && err.name === "AbortError") {
+          return;
+        }
+        utils.showToast("Could not open file picker.", "warning");
+        return;
+      }
     }
 
     if (!handle) return;
@@ -1309,16 +1396,33 @@
   }
 
   async function handleCreateSyncFile() {
-    if (!isFileSystemSyncSupported() || typeof window.showSaveFilePicker !== "function") {
+    const bridge = getAndroidBridge();
+    if (!isFileSystemSyncSupported() || (!bridge && typeof window.showSaveFilePicker !== "function")) {
       refreshFileSyncModalUI();
       utils.showToast("Creating a synced file is not supported in this browser context.", "warning");
+      return;
+    }
+
+    const suggestedName = `stock-lot-records-${utils.getLocalDateKey()}.csv`;
+    if (bridge) {
+      const res = await callAndroidPicker("createCsvFile", suggestedName, buildCsvString());
+      if (!res || !res.ok) {
+        if (res && res.error !== "cancelled") {
+          utils.showToast("Could not create CSV file.", "warning");
+        }
+        return;
+      }
+      const androidHandle = createAndroidHandle(res.name || suggestedName, "");
+      await setSyncedFileHandle(androidHandle);
+      closeFileSyncModal();
+      utils.showToast(`Created & linked ${androidHandle.name}.`, "success");
       return;
     }
 
     let handle = null;
     try {
       handle = await window.showSaveFilePicker({
-        suggestedName: `stock-lot-records-${utils.getLocalDateKey()}.csv`,
+        suggestedName,
         types: [
           {
             description: "CSV Spreadsheet",
@@ -1345,6 +1449,10 @@
   }
 
   async function handleUnlinkFile() {
+    const bridge = getAndroidBridge();
+    if (bridge && typeof bridge.unlinkCsvFile === "function") {
+      try { bridge.unlinkCsvFile(); } catch (_) {}
+    }
     await setSyncedFileHandle(null);
     utils.showToast("Linked CSV file unlinked.", "info");
   }
