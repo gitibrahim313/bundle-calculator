@@ -1,0 +1,104 @@
+* {
+  -webkit-tap-highlight-color: transparent;
+  box-sizing: border-box;
+}
+body {
+  font-family: 'Inter', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  background-color: #f8fafc;
+  padding-bottom: calc(56px + env(safe-area-inset-bottom));
+}
+.bottom-nav {
+  padding-bottom: env(safe-area-inset-bottom);
+}
+input[type="number"]::-webkit-inner-spin-button,
+input[type="number"]::-webkit-outer-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+input[type="number"] {
+  -moz-appearance: textfield;
+}
+/* Custom HSV Picker Gradients */
+.hsv-sv-box {
+  position: relative;
+  touch-action: none;
+  background-image:
+    linear-gradient(to top, #000000, rgba(0, 0, 0, 0)),
+    linear-gradient(to right, #ffffff, rgba(255, 255, 255, 0));
+}
+.hsv-hue-bar {
+  position: relative;
+  touch-action: none;
+  background: linear-gradient(
+    to right,
+    #ff0000 0%,
+    #ffff00 17%,
+    #00ff00 33%,
+    #00ffff 50%,
+    #0000ff 67%,
+    #ff00ff 83%,
+    #ff0000 100%
+  );
+}
+
+/* HSV Picker Cursor Thumbs */
+.hsv-sv-cursor {
+  position: absolute;
+  width: 16px;
+  height: 16px;
+  border-radius: 9999px;
+  border: 2px solid #ffffff;
+  box-shadow: 0 0 0 1px rgba(15, 23, 42, 0.45), 0 2px 4px rgba(15, 23, 42, 0.3);
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+}
+
+.hsv-hue-cursor {
+  position: absolute;
+  top: 50%;
+  width: 14px;
+  height: 20px;
+  border-radius: 9999px;
+  border: 2px solid #ffffff;
+  background-color: rgba(255, 255, 255, 0.2);
+  box-shadow: 0 0 0 1px rgba(15, 23, 42, 0.45), 0 1px 3px rgba(15, 23, 42, 0.35);
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+}
+
+/* Ensure modals display as flex when .hidden is removed */
+#cameraModal:not(.hidden),
+#colorModal:not(.hidden),
+#presetModal:not(.hidden),
+#editRecordModal:not(.hidden),
+#fileSyncModal:not(.hidden),
+#apiKeyModal:not(.hidden),
+#confirmModal:not(.hidden) {
+  display: flex;
+}
+
+#linkedFileLabel:not(.hidden) {
+  display: inline-flex;
+}
+
+/* Toast Transitions */
+@keyframes toastSlideUp {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.toast-enter {
+  animation: toastSlideUp 0.18s ease-out forwards;
+}
+
+.toast-leave {
+  opacity: 0;
+  transform: translateY(6px) scale(0.97);
+  transition: opacity 0.18s ease, transform 0.18s ease;
+}

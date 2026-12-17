@@ -1,0 +1,1362 @@
+(function () {
+  "use strict";
+
+  const app = window.StockEntryApp;
+  const { dom, state, STORAGE_KEYS, DEFAULT_COLORS, utils } = app;
+
+  const CSV_HEADERS = ["#", "Date & Time", "Lot", "Size", "Color", "Color Hex", "Qty"];
+  const SYNC_DB_NAME = "stock_lot_file_sync_v1";
+  const SYNC_STORE_NAME = "handles";
+  const SYNC_HANDLE_KEY = "csv_handle";
+  const LOT_MAX_LENGTH = 24;
+
+  let editingEntryId = null;
+  let editRecordColorOptions = [];
+  let handleChangeEpoch = 0;
+
+  function persistEntries() {
+    utils.safeSetItem(STORAGE_KEYS.ENTRIES_KEY, JSON.stringify(state.entries));
+  }
+
+  function normalizeColorHex(hex) {
+    if (typeof utils.normalizeHex === "function") {
+      return utils.normalizeHex(hex, "#64748B");
+    }
+    const raw = String(hex || "").trim();
+    return /^#[0-9a-fA-F]{6}$/.test(raw) ? raw.toUpperCase() : "#64748B";
+  }
+
+  function createEntryId() {
+    if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
+      return crypto.randomUUID();
+    }
+    return `entry_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+  }
+
+  function applySanitizedValue(input, sanitizeFn) {
+    if (!input) return "";
+    const start = input.selectionStart;
+    const end = input.selectionEnd;
+    const next = sanitizeFn(input.value);
+    if (input.value !== next) {
+      input.value = next;
+      if (
+        typeof start === "number" &&
+        typeof end === "number" &&
+        typeof input.setSelectionRange === "function"
+      ) {
+        try {
+          input.setSelectionRange(Math.min(start, next.length), Math.min(end, next.length));
+        } catch (_) {}
+      }
+    }
+    return next;
+  }
+
+  function isFileSystemSyncSupported() {
+    return (
+      typeof window !== "undefined" &&
+      window.isSecureContext !== false &&
+      (typeof window.showSaveFilePicker === "function" ||
+        typeof window.showOpenFilePicker === "function")
+    );
+  }
+
+  function openSyncDatabase() {
+    return new Promise((resolve) => {
+      try {
+        if (typeof indexedDB === "undefined" || typeof indexedDB.open !== "function") {
+          resolve(null);
+          return;
+        }
+        const request = indexedDB.open(SYNC_DB_NAME, 1);
+        request.onupgradeneeded = () => {
+          try {
+            const db = request.result;
+            if (db && !db.objectStoreNames.contains(SYNC_STORE_NAME)) {
+              db.createObjectStore(SYNC_STORE_NAME);
+            }
+          } catch (_) {}
+        };
+        request.onsuccess = () => resolve(request.result || null);
+        request.onerror = () => resolve(null);
+        request.onblocked = () => resolve(null);
+      } catch (_) {
+        resolve(null);
+      }
+    });
+  }
+
+  async function saveHandleToIndexedDb(handle) {
+    const db = await openSyncDatabase();
+    if (!db) return false;
+
+    return new Promise((resolve) => {
+      let settled = false;
+      const finish = (ok) => {
+        if (settled) return;
+        settled = true;
+        try {
+          db.close();
+        } catch (_) {}
+        resolve(ok);
+      };
+
+      try {
+        const tx = db.transaction(SYNC_STORE_NAME, "readwrite");
+        const store = tx.objectStore(SYNC_STORE_NAME);
+        if (handle) {
+          store.put(handle, SYNC_HANDLE_KEY);
+        } else {
+          store.delete(SYNC_HANDLE_KEY);
+        }
+        tx.oncomplete = () => finish(true);
+        tx.onerror = () => finish(false);
+        tx.onabort = () => finish(false);
+      } catch (_) {
+        finish(false);
+      }
+    });
+  }
+
+  async function loadHandleFromIndexedDb() {
+    const db = await openSyncDatabase();
+    if (!db) return null;
+
+    return new Promise((resolve) => {
+      let settled = false;
+      const finish = (result) => {
+        if (settled) return;
+        settled = true;
+        try {
+          db.close();
+        } catch (_) {}
+        resolve(result || null);
+      };
+
+      try {
+        const tx = db.transaction(SYNC_STORE_NAME, "readonly");
+        const store = tx.objectStore(SYNC_STORE_NAME);
+        const req = store.get(SYNC_HANDLE_KEY);
+        req.onsuccess = () => finish(req.result || null);
+        req.onerror = () => finish(null);
+        tx.onabort = () => finish(null);
+      } catch (_) {
+        finish(null);
+      }
+    });
+  }
+
+  function updateSyncDot(isSynced) {
+    if (!dom.saveSyncDot) return;
+    dom.saveSyncDot.classList.toggle("hidden", !isSynced);
+  }
+
+  function updateLinkedFileUI() {
+    const hasHandle = Boolean(state.syncedFileHandle);
+    updateSyncDot(hasHandle);
+
+    if (dom.linkedFileLabel) {
+      if (hasHandle) {
+        const fileName = (state.syncedFileHandle && state.syncedFileHandle.name) || "linked.csv";
+        dom.linkedFileLabel.textContent = `File: ${fileName}`;
+        dom.linkedFileLabel.title = `Linked file: ${fileName} (tap to change or unlink)`;
+        dom.linkedFileLabel.classList.remove("hidden");
+      } else {
+        dom.linkedFileLabel.textContent = "";
+        dom.linkedFileLabel.classList.add("hidden");
+      }
+    }
+  }
+
+  function refreshFileSyncModalUI() {
+    const supported = isFileSystemSyncSupported();
+
+    if (dom.fileSyncSupportedBox) {
+      dom.fileSyncSupportedBox.classList.toggle("hidden", !supported);
+    }
+    if (dom.fileSyncUnsupportedBox) {
+      dom.fileSyncUnsupportedBox.classList.toggle("hidden", supported);
+    }
+    if (!supported) return;
+
+    const handle = state.syncedFileHandle;
+    if (dom.unlinkFileBtn) {
+      dom.unlinkFileBtn.classList.toggle("hidden", !handle);
+    }
+    if (dom.fileSyncStatusText) {
+      if (handle) {
+        const fileName = handle.name || "CSV file";
+        const baseText = `Linked file: ${fileName}. Saving or exporting overwrites this same file.`;
+        dom.fileSyncStatusText.textContent = baseText;
+        if (typeof handle.queryPermission === "function") {
+          handle
+            .queryPermission({ mode: "readwrite" })
+            .then((perm) => {
+              if (
+                perm === "prompt" &&
+                state.syncedFileHandle === handle &&
+                dom.fileSyncStatusText &&
+                dom.fileSyncModal &&
+                !dom.fileSyncModal.classList.contains("hidden")
+              ) {
+                dom.fileSyncStatusText.textContent = `${baseText} Tap Save once to grant write access after reload.`;
+              }
+            })
+            .catch(() => {});
+        }
+      } else {
+        dom.fileSyncStatusText.textContent =
+          "No CSV file linked yet. Link an existing CSV or create one file once so every Save overwrites that same file.";
+      }
+    }
+  }
+
+  async function setSyncedFileHandle(handle) {
+    handleChangeEpoch += 1;
+    state.syncedFileHandle = handle || null;
+    updateLinkedFileUI();
+    if (dom.fileSyncModal && !dom.fileSyncModal.classList.contains("hidden")) {
+      refreshFileSyncModalUI();
+    }
+    await saveHandleToIndexedDb(state.syncedFileHandle);
+  }
+
+  async function restoreSyncedFileHandle() {
+    const startEpoch = handleChangeEpoch;
+    const savedHandle = await loadHandleFromIndexedDb();
+    if (startEpoch !== handleChangeEpoch || state.syncedFileHandle) {
+      return;
+    }
+    if (savedHandle && typeof savedHandle.createWritable === "function") {
+      state.syncedFileHandle = savedHandle;
+      updateLinkedFileUI();
+      if (dom.fileSyncModal && !dom.fileSyncModal.classList.contains("hidden")) {
+        refreshFileSyncModalUI();
+      }
+    }
+  }
+
+  function openFileSyncModal() {
+    if (!dom.fileSyncModal) return;
+    refreshFileSyncModalUI();
+    dom.fileSyncModal.classList.remove("hidden");
+  }
+
+  function closeFileSyncModal() {
+    if (!dom.fileSyncModal) return;
+    dom.fileSyncModal.classList.add("hidden");
+  }
+
+  function buildCsvString() {
+    const headerRow = CSV_HEADERS.map((cell) => utils.sanitizeCsvCell(cell)).join(",");
+    const dataRows = state.entries.map((entry, index) => {
+      const displayDate = entry.displayDateTime || utils.formatDateTime(entry.timestamp);
+      const cells = [
+        index + 1,
+        displayDate,
+        entry.lot,
+        entry.size,
+        entry.colorName,
+        entry.colorHex,
+        entry.qty
+      ];
+      return cells.map((cell) => utils.sanitizeCsvCell(cell)).join(",");
+    });
+
+    return `\uFEFF${[headerRow, ...dataRows].join("\r\n")}`;
+  }
+
+  function downloadCsvFile(csvContent) {
+    const filename = `stock-lot-records-${utils.getLocalDateKey()}.csv`;
+    const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = filename;
+    link.style.display = "none";
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+
+  function parseCsvText(rawText) {
+    const cleaned = String(rawText || "").replace(/^\uFEFF/, "");
+    const rows = [];
+    let currentRow = [];
+    let currentCell = "";
+    let inQuotes = false;
+
+    for (let i = 0; i < cleaned.length; i += 1) {
+      const ch = cleaned[i];
+      if (inQuotes) {
+        if (ch === '"') {
+          if (cleaned[i + 1] === '"') {
+            currentCell += '"';
+            i += 1;
+          } else {
+            inQuotes = false;
+          }
+        } else {
+          currentCell += ch;
+        }
+        continue;
+      }
+
+      if (ch === '"') {
+        inQuotes = true;
+      } else if (ch === ",") {
+        currentRow.push(currentCell);
+        currentCell = "";
+      } else if (ch === "\r" || ch === "\n") {
+        if (ch === "\r" && cleaned[i + 1] === "\n") {
+          i += 1;
+        }
+        currentRow.push(currentCell);
+        if (currentRow.some((cell) => String(cell).trim() !== "")) {
+          rows.push(currentRow);
+        }
+        currentRow = [];
+        currentCell = "";
+      } else {
+        currentCell += ch;
+      }
+    }
+
+    currentRow.push(currentCell);
+    if (currentRow.some((cell) => String(cell).trim() !== "")) {
+      rows.push(currentRow);
+    }
+
+    return rows;
+  }
+
+  function unneutralizeCsvCell(value) {
+    const str = String(value ?? "");
+    return /^'(?:[=+\-@\t\r]|[ ]+[=+\-@])/.test(str) ? str.slice(1) : str;
+  }
+
+  function parseDisplayDateMetadata(displayDate) {
+    const fallbackNow = new Date();
+    const match = /^(\d{2})\/(\d{2})\s+(\d{1,2}):(\d{2})\s*(AM|PM)$/i.exec(displayDate);
+    if (match) {
+      const day = parseInt(match[1], 10);
+      const month = parseInt(match[2], 10);
+      let hour = parseInt(match[3], 10);
+      const minute = parseInt(match[4], 10);
+      const period = match[5].toUpperCase();
+      if (period === "PM" && hour < 12) hour += 12;
+      if (period === "AM" && hour === 12) hour = 0;
+
+      const candidate = new Date(fallbackNow.getFullYear(), month - 1, day, hour, minute, 0, 0);
+      if (
+        !Number.isNaN(candidate.getTime()) &&
+        candidate.getMonth() === month - 1 &&
+        candidate.getDate() === day
+      ) {
+        return {
+          timestamp: candidate.toISOString(),
+          dateKey: utils.getLocalDateKey(candidate)
+        };
+      }
+    }
+
+    if (displayDate) {
+      const parsed = new Date(displayDate);
+      if (!Number.isNaN(parsed.getTime())) {
+        return {
+          timestamp: parsed.toISOString(),
+          dateKey: utils.getLocalDateKey(parsed)
+        };
+      }
+    }
+
+    return {
+      timestamp: fallbackNow.toISOString(),
+      dateKey: utils.getLocalDateKey(fallbackNow)
+    };
+  }
+
+  function parseCsvToEntries(rawText) {
+    const rows = parseCsvText(rawText);
+    if (rows.length === 0) {
+      return { hasNonEmptyBeyondHeader: false, entries: [] };
+    }
+
+    const firstRowLower = rows[0].map((cell) => unneutralizeCsvCell(cell).trim().toLowerCase());
+    const hasHeader =
+      firstRowLower.includes("lot") &&
+      firstRowLower.includes("size") &&
+      (firstRowLower.includes("qty") || firstRowLower.includes("quantity"));
+
+    const dataRows = hasHeader ? rows.slice(1) : rows;
+    const hasNonEmptyBeyondHeader = dataRows.length > 0;
+    if (!hasNonEmptyBeyondHeader) {
+      return { hasNonEmptyBeyondHeader: false, entries: [] };
+    }
+
+    const findCol = (candidates, fallbackIdx) => {
+      if (!hasHeader) return fallbackIdx;
+      for (let i = 0; i < firstRowLower.length; i += 1) {
+        if (candidates.includes(firstRowLower[i])) {
+          return i;
+        }
+      }
+      return -1;
+    };
+
+    const dateIdx = findCol(["date & time", "date", "datetime", "timestamp"], 1);
+    const lotIdx = findCol(["lot", "lot / line", "lot / line no."], 2);
+    const sizeIdx = findCol(["size"], 3);
+    const colorIdx = findCol(["color", "colour"], 4);
+    const colorHexIdx = findCol(["color hex", "colour hex", "hex"], 5);
+    const qtyIdx = findCol(["qty", "quantity", "pieces"], 6);
+
+    const palette = Array.isArray(state.colors) && state.colors.length > 0 ? state.colors : DEFAULT_COLORS;
+    const entries = [];
+
+    for (let i = 0; i < dataRows.length; i += 1) {
+      const row = dataRows[i];
+      const lot = lotIdx >= 0 ? unneutralizeCsvCell(row[lotIdx]).trim().slice(0, LOT_MAX_LENGTH) : "";
+      const size = sizeIdx >= 0 ? unneutralizeCsvCell(row[sizeIdx]).trim().toUpperCase() : "";
+      const qtyRaw = qtyIdx >= 0 ? unneutralizeCsvCell(row[qtyIdx]).replace(/,/g, "").trim() : "";
+      const qty = /^\d+$/.test(qtyRaw) ? parseInt(qtyRaw, 10) : NaN;
+
+      if (!lot || !size || !Number.isInteger(qty) || qty <= 0) {
+        continue;
+      }
+
+      const displayDateTime = dateIdx >= 0 ? unneutralizeCsvCell(row[dateIdx]).trim() : "";
+      const meta = parseDisplayDateMetadata(displayDateTime);
+      const colorNameRaw = colorIdx >= 0 ? unneutralizeCsvCell(row[colorIdx]).trim() : "";
+      const colorHexRaw = colorHexIdx >= 0 ? unneutralizeCsvCell(row[colorHexIdx]).trim() : "";
+      const matchedPalette = palette.find(
+        (c) => c && String(c.name || "").trim().toLowerCase() === colorNameRaw.toLowerCase()
+      );
+      const hasExplicitHex = /^#?[0-9a-fA-F]{3}(?:[0-9a-fA-F]{3})?$/.test(colorHexRaw);
+      const colorHex = hasExplicitHex
+        ? normalizeColorHex(colorHexRaw)
+        : normalizeColorHex(matchedPalette ? matchedPalette.hex : "#64748B");
+
+      entries.push({
+        id: createEntryId(),
+        timestamp: meta.timestamp,
+        dateKey: meta.dateKey,
+        displayDateTime: displayDateTime || utils.formatDateTime(meta.timestamp),
+        lot,
+        size,
+        colorName: colorNameRaw || (matchedPalette && matchedPalette.name) || colorHex,
+        colorHex,
+        qty
+      });
+    }
+
+    return { hasNonEmptyBeyondHeader: true, entries };
+  }
+
+  async function ensureReadWritePermission(handle, silent) {
+    if (!handle || typeof handle.queryPermission !== "function") {
+      return true;
+    }
+
+    let perm = await handle.queryPermission({ mode: "readwrite" });
+    if (perm === "granted") {
+      return true;
+    }
+
+    if (silent) {
+      utils.showToast(
+        perm === "prompt"
+          ? "Tap Save once to update linked file"
+          : "Linked file permission needed. Tap Save to reconnect.",
+        "info"
+      );
+      return false;
+    }
+
+    if (typeof handle.requestPermission === "function") {
+      perm = await handle.requestPermission({ mode: "readwrite" });
+    }
+    if (perm !== "granted") {
+      utils.showToast("Write permission needed to update the linked file.", "warning");
+      return false;
+    }
+    return true;
+  }
+
+  async function writeCsvToFileHandle(handle, options) {
+    const silent = Boolean(options && options.silent);
+    if (!handle) return false;
+
+    try {
+      const hasPerm = await ensureReadWritePermission(handle, silent);
+      if (!hasPerm) return false;
+
+      const writable = await handle.createWritable();
+      await writable.write(buildCsvString());
+      await writable.close();
+      return true;
+    } catch (err) {
+      if (silent) {
+        utils.showToast("Auto-save to linked file failed. Tap Save to reconnect.", "warning");
+        return false;
+      }
+      if (err && err.name === "AbortError") {
+        return false;
+      }
+      if (err && err.name === "NotFoundError") {
+        await setSyncedFileHandle(null);
+        utils.showToast("Linked file was not found. Please link or create a CSV file.", "warning");
+        openFileSyncModal();
+        return false;
+      }
+      if (err && err.name === "NoModificationAllowedError") {
+        utils.showToast(
+          "Cannot overwrite file while it is open/locked (e.g. in Excel). Close it and tap Save.",
+          "warning"
+        );
+        return false;
+      }
+      utils.showToast("Could not update linked file. Check permissions or re-link.", "warning");
+      return false;
+    }
+  }
+
+  function renderSummary() {
+    const totalCount = state.entries.length;
+    const todayKey = utils.getLocalDateKey();
+    let todaySum = 0;
+    let totalSum = 0;
+
+    for (let i = 0; i < totalCount; i += 1) {
+      const entry = state.entries[i];
+      const qty = Number(entry.qty) || 0;
+      totalSum += qty;
+      if (entry.dateKey === todayKey) {
+        todaySum += qty;
+      }
+    }
+
+    if (dom.totalEntries) {
+      dom.totalEntries.textContent = totalCount.toLocaleString();
+    }
+    if (dom.todayQty) {
+      dom.todayQty.textContent = todaySum.toLocaleString();
+    }
+    if (dom.totalQty) {
+      dom.totalQty.textContent = totalSum.toLocaleString();
+    }
+    if (dom.recordsBadge) {
+      dom.recordsBadge.textContent = String(totalCount);
+      dom.recordsBadge.classList.toggle("hidden", totalCount === 0);
+    }
+  }
+
+  function getSelectedEditColor() {
+    const select = dom.editRecordColorSelect;
+    const selectedValue = select ? select.value : "";
+    const matched = editRecordColorOptions.find((opt) => opt.value === selectedValue);
+    if (matched) {
+      return { name: matched.name, hex: matched.hex };
+    }
+    if (select && select.options && select.selectedIndex >= 0) {
+      const selectedOpt = select.options[select.selectedIndex];
+      if (selectedOpt) {
+        const optHex = normalizeColorHex(
+          selectedOpt.dataset && selectedOpt.dataset.colorHex
+            ? selectedOpt.dataset.colorHex
+            : "#64748B"
+        );
+        const optName =
+          (selectedOpt.dataset && selectedOpt.dataset.colorName) ||
+          selectedOpt.textContent ||
+          optHex;
+        return { name: optName, hex: optHex };
+      }
+    }
+    return { name: "Default", hex: "#64748B" };
+  }
+
+  function updateEditColorDot() {
+    if (!dom.editRecordColorDot) return;
+    const selected = getSelectedEditColor();
+    dom.editRecordColorDot.style.backgroundColor = normalizeColorHex(selected.hex);
+  }
+
+  function populateEditColorSelect(entry) {
+    const select = dom.editRecordColorSelect;
+    if (!select) return;
+
+    const palette =
+      Array.isArray(state.colors) && state.colors.length > 0 ? state.colors : DEFAULT_COLORS;
+    const usedValues = new Set();
+    const options = [];
+
+    palette.forEach((color, idx) => {
+      if (!color) return;
+      const hex = normalizeColorHex(color.hex);
+      const name = String(color.name || "").trim() || hex;
+      let val = String(color.id || `c_${idx}`);
+      while (usedValues.has(val)) {
+        val = `${val}_${idx}`;
+      }
+      usedValues.add(val);
+      options.push({ value: val, name, hex, isLegacy: false });
+    });
+
+    const entryHex = normalizeColorHex(entry.colorHex);
+    const entryName = String(entry.colorName || "").trim() || entryHex;
+    const exactMatch = options.find(
+      (opt) => opt.name.toLowerCase() === entryName.toLowerCase() && opt.hex === entryHex
+    );
+
+    let selectedValue = exactMatch ? exactMatch.value : "";
+    if (!exactMatch) {
+      const legacyOpt = {
+        value: "__entry_current__",
+        name: entryName,
+        hex: entryHex,
+        isLegacy: true
+      };
+      options.unshift(legacyOpt);
+      selectedValue = legacyOpt.value;
+    }
+
+    editRecordColorOptions = options;
+    select.innerHTML = "";
+
+    options.forEach((opt) => {
+      const optionEl = document.createElement("option");
+      optionEl.value = opt.value;
+      optionEl.textContent = opt.isLegacy ? `${opt.name} (${opt.hex})` : opt.name;
+      optionEl.dataset.colorName = opt.name;
+      optionEl.dataset.colorHex = opt.hex;
+      select.appendChild(optionEl);
+    });
+
+    select.value = selectedValue;
+    updateEditColorDot();
+  }
+
+  function openEditRecordModal(id) {
+    if (!dom.editRecordModal) return;
+    const entry = state.entries.find((item) => item.id === id);
+    if (!entry) return;
+
+    editingEntryId = entry.id;
+
+    if (dom.editRecordLotInput) {
+      dom.editRecordLotInput.value = String(entry.lot || "").slice(0, LOT_MAX_LENGTH);
+    }
+    if (dom.editRecordSizeInput) {
+      dom.editRecordSizeInput.value = String(entry.size || "").toUpperCase();
+    }
+    if (dom.editRecordQtyInput) {
+      dom.editRecordQtyInput.value = String(entry.qty || "")
+        .replace(/\D/g, "")
+        .slice(0, 5);
+    }
+
+    populateEditColorSelect(entry);
+    dom.editRecordModal.classList.remove("hidden");
+
+    if (dom.editRecordLotInput && typeof dom.editRecordLotInput.focus === "function") {
+      dom.editRecordLotInput.focus();
+    }
+  }
+
+  function closeEditRecordModal() {
+    editingEntryId = null;
+    editRecordColorOptions = [];
+    if (!dom.editRecordModal) return;
+    dom.editRecordModal.classList.add("hidden");
+  }
+
+  function handleSaveEditedRecord() {
+    const lot = (dom.editRecordLotInput ? dom.editRecordLotInput.value : "")
+      .trim()
+      .slice(0, LOT_MAX_LENGTH);
+    if (!lot) {
+      utils.showToast("Please enter Lot / Line No.", "error");
+      if (dom.editRecordLotInput) dom.editRecordLotInput.focus();
+      return false;
+    }
+
+    const size = (dom.editRecordSizeInput ? dom.editRecordSizeInput.value : "")
+      .trim()
+      .toUpperCase();
+    if (!size) {
+      utils.showToast("Please enter Size.", "error");
+      if (dom.editRecordSizeInput) dom.editRecordSizeInput.focus();
+      return false;
+    }
+
+    const rawQty = (dom.editRecordQtyInput ? dom.editRecordQtyInput.value : "").trim();
+    const qty = /^\d+$/.test(rawQty) ? parseInt(rawQty, 10) : NaN;
+    if (!Number.isInteger(qty) || qty <= 0) {
+      utils.showToast("Please enter a valid quantity (> 0).", "error");
+      if (dom.editRecordQtyInput) dom.editRecordQtyInput.focus();
+      return false;
+    }
+
+    const idx = state.entries.findIndex((item) => item.id === editingEntryId);
+    if (idx === -1) {
+      closeEditRecordModal();
+      return false;
+    }
+
+    const selectedColor = getSelectedEditColor();
+    const existing = state.entries[idx];
+
+    state.entries[idx] = {
+      ...existing,
+      id: existing.id,
+      timestamp: existing.timestamp,
+      dateKey: existing.dateKey,
+      displayDateTime: existing.displayDateTime,
+      lot,
+      size,
+      colorName: selectedColor.name || existing.colorName || "Default",
+      colorHex: normalizeColorHex(selectedColor.hex),
+      qty
+    };
+
+    persistEntries();
+    renderRecords();
+    closeEditRecordModal();
+
+    if (state.syncedFileHandle) {
+      writeCsvToFileHandle(state.syncedFileHandle, { silent: true });
+    }
+
+    utils.showToast("Record updated!", "success");
+    return true;
+  }
+
+  function createRecordRow(entry, rowNumber) {
+    const tr = document.createElement("tr");
+    tr.className = "bg-slate-50/75 hover:bg-indigo-50/40 transition";
+
+    const cellClass = "px-1 py-1.5 rounded align-middle";
+
+    // #
+    const numTd = document.createElement("td");
+    numTd.className = `${cellClass} text-slate-400 font-semibold`;
+    numTd.textContent = String(rowNumber);
+    tr.appendChild(numTd);
+
+    // Date & Time
+    const dateTd = document.createElement("td");
+    dateTd.className = `${cellClass} text-[10px] text-slate-600 whitespace-nowrap`;
+    dateTd.textContent = entry.displayDateTime || utils.formatDateTime(entry.timestamp);
+    tr.appendChild(dateTd);
+
+    // Lot
+    const lotTd = document.createElement("td");
+    lotTd.className = `${cellClass} font-bold text-slate-800`;
+    lotTd.textContent = entry.lot || "";
+    tr.appendChild(lotTd);
+
+    // Size
+    const sizeTd = document.createElement("td");
+    sizeTd.className = cellClass;
+    const sizeBadge = document.createElement("span");
+    sizeBadge.className =
+      "inline-block px-1.5 py-0.5 rounded bg-slate-200/75 text-slate-700 font-bold text-[10px]";
+    sizeBadge.textContent = entry.size || "";
+    sizeTd.appendChild(sizeBadge);
+    tr.appendChild(sizeTd);
+
+    // Color
+    const colorTd = document.createElement("td");
+    colorTd.className = cellClass;
+    const colorWrap = document.createElement("span");
+    colorWrap.className = "inline-flex items-center justify-center gap-1 max-w-[88px]";
+
+    const swatch = document.createElement("span");
+    swatch.className = "w-2.5 h-2.5 rounded-full border border-slate-300 shrink-0";
+    swatch.style.backgroundColor = normalizeColorHex(entry.colorHex);
+
+    const colorLabel = document.createElement("span");
+    colorLabel.className = "truncate font-medium text-slate-700";
+    colorLabel.textContent = entry.colorName || "";
+
+    colorWrap.appendChild(swatch);
+    colorWrap.appendChild(colorLabel);
+    colorTd.appendChild(colorWrap);
+    tr.appendChild(colorTd);
+
+    // Qty
+    const qtyTd = document.createElement("td");
+    qtyTd.className = `${cellClass} font-bold text-indigo-600`;
+    qtyTd.textContent = (Number(entry.qty) || 0).toLocaleString();
+    tr.appendChild(qtyTd);
+
+    // Action
+    const actionTd = document.createElement("td");
+    actionTd.className = `${cellClass} whitespace-nowrap`;
+
+    const actionWrap = document.createElement("div");
+    actionWrap.className = "inline-flex items-center justify-center gap-1";
+
+    const editBtn = document.createElement("button");
+    editBtn.type = "button";
+    editBtn.className =
+      "inline-flex items-center justify-center px-1.5 py-0.5 rounded text-[10px] font-semibold text-indigo-600 hover:bg-indigo-100 active:scale-95 transition";
+    editBtn.setAttribute("aria-label", `Edit Lot ${entry.lot || ""} entry`);
+    editBtn.textContent = "Edit";
+    editBtn.addEventListener("click", () => {
+      openEditRecordModal(entry.id);
+    });
+
+    const delBtn = document.createElement("button");
+    delBtn.type = "button";
+    delBtn.className =
+      "inline-flex items-center justify-center px-1.5 py-0.5 rounded text-[10px] font-semibold text-rose-600 hover:bg-rose-100 active:scale-95 transition";
+    delBtn.setAttribute("aria-label", `Delete Lot ${entry.lot || ""} entry`);
+    delBtn.textContent = "Del";
+    delBtn.addEventListener("click", () => {
+      deleteEntry(entry.id);
+    });
+
+    actionWrap.appendChild(editBtn);
+    actionWrap.appendChild(delBtn);
+    actionTd.appendChild(actionWrap);
+    tr.appendChild(actionTd);
+
+    return tr;
+  }
+
+  function renderRecords() {
+    renderSummary();
+
+    if (!dom.entriesBody) return;
+
+    const query = (dom.searchInput ? dom.searchInput.value : "").trim().toLowerCase();
+    const filtered = query
+      ? state.entries.filter((entry) => {
+          const displayDate = entry.displayDateTime || utils.formatDateTime(entry.timestamp);
+          const haystack = [
+            entry.lot,
+            entry.size,
+            entry.colorName,
+            displayDate,
+            String(entry.qty)
+          ]
+            .join(" ")
+            .toLowerCase();
+          return haystack.includes(query);
+        })
+      : state.entries;
+
+    dom.entriesBody.textContent = "";
+
+    if (filtered.length === 0) {
+      if (dom.emptyState) {
+        dom.emptyState.classList.remove("hidden");
+      }
+      if (state.entries.length === 0) {
+        if (dom.emptyStateTitle) dom.emptyStateTitle.textContent = "No entries yet";
+        if (dom.emptyStateDesc) {
+          dom.emptyStateDesc.textContent = "Add your first entry from the Entry tab.";
+        }
+      } else {
+        if (dom.emptyStateTitle) dom.emptyStateTitle.textContent = "No matching records";
+        if (dom.emptyStateDesc) {
+          dom.emptyStateDesc.textContent = "Try a different Lot, Size, Color, or Date search.";
+        }
+      }
+      return;
+    }
+
+    if (dom.emptyState) {
+      dom.emptyState.classList.add("hidden");
+    }
+
+    const fragment = document.createDocumentFragment();
+    for (let i = 0; i < filtered.length; i += 1) {
+      fragment.appendChild(createRecordRow(filtered[i], i + 1));
+    }
+    dom.entriesBody.appendChild(fragment);
+  }
+
+  function deleteEntry(id) {
+    const target = state.entries.find((item) => item.id === id);
+    if (!target) return;
+
+    const message = `Remove Lot ${target.lot} (${target.size}, ${target.colorName}, ${target.qty} pcs)?`;
+    utils.openConfirmModal("Delete Entry?", message, () => {
+      state.entries = state.entries.filter((item) => item.id !== id);
+      persistEntries();
+      renderRecords();
+
+      if (state.syncedFileHandle) {
+        writeCsvToFileHandle(state.syncedFileHandle, { silent: true });
+      }
+
+      utils.showToast("Entry deleted.", "info");
+    });
+  }
+
+  function saveEntry() {
+    const lot = (dom.lotInput ? dom.lotInput.value : "").trim();
+    if (!lot) {
+      utils.showToast("Please enter Lot / Line No.", "error");
+      if (dom.lotInput) dom.lotInput.focus();
+      return false;
+    }
+
+    const size = (dom.sizeInput ? dom.sizeInput.value : "").trim().toUpperCase();
+    if (!size) {
+      utils.showToast("Please enter Size.", "error");
+      if (dom.sizeInput) dom.sizeInput.focus();
+      return false;
+    }
+
+    const rawQty = (dom.qtyInput ? dom.qtyInput.value : "").trim();
+    const qty = /^\d+$/.test(rawQty) ? parseInt(rawQty, 10) : NaN;
+    if (!Number.isInteger(qty) || qty <= 0) {
+      utils.showToast("Please enter a valid quantity (> 0).", "error");
+      if (dom.qtyInput) dom.qtyInput.focus();
+      return false;
+    }
+
+    const selectedColor =
+      app.colorPicker && typeof app.colorPicker.getSelectedColor === "function"
+        ? app.colorPicker.getSelectedColor()
+        : { id: "c1", name: "Default", hex: "#1E293B" };
+
+    const now = new Date();
+    const entry = {
+      id: createEntryId(),
+      timestamp: now.toISOString(),
+      dateKey: utils.getLocalDateKey(now),
+      displayDateTime: utils.formatDateTime(now),
+      lot,
+      size,
+      colorName: selectedColor && selectedColor.name ? selectedColor.name : "Default",
+      colorHex: normalizeColorHex(selectedColor && selectedColor.hex),
+      qty
+    };
+
+    state.entries.unshift(entry);
+    persistEntries();
+
+    if (dom.lotInput) dom.lotInput.value = "";
+    if (dom.sizeInput) dom.sizeInput.value = "";
+    if (dom.qtyInput) dom.qtyInput.value = "";
+
+    if (app.presetsKeypad) {
+      if (typeof app.presetsKeypad.syncAllHighlights === "function") {
+        app.presetsKeypad.syncAllHighlights();
+      }
+      if (typeof app.presetsKeypad.saveDraft === "function") {
+        app.presetsKeypad.saveDraft();
+      }
+    }
+
+    renderRecords();
+
+    if (state.syncedFileHandle) {
+      writeCsvToFileHandle(state.syncedFileHandle, { silent: true });
+    }
+
+    utils.showToast(`Saved: Lot ${lot} · ${size} · ${qty} pcs`, "success");
+    return true;
+  }
+
+  function entrySignature(entry) {
+    return [
+      String(entry.displayDateTime || "").trim(),
+      String(entry.lot || "").trim(),
+      String(entry.size || "").trim().toUpperCase(),
+      String(entry.colorName || "").trim().toLowerCase(),
+      String(entry.qty ?? "")
+    ].join("|");
+  }
+
+  async function handleLinkExistingFile() {
+    if (!isFileSystemSyncSupported() || typeof window.showOpenFilePicker !== "function") {
+      refreshFileSyncModalUI();
+      utils.showToast("Linking an existing file is not supported in this browser context.", "warning");
+      return;
+    }
+
+    let handle = null;
+    try {
+      const picked = await window.showOpenFilePicker({
+        multiple: false,
+        types: [
+          {
+            description: "CSV Spreadsheet",
+            accept: { "text/csv": [".csv"] }
+          }
+        ]
+      });
+      handle = Array.isArray(picked) ? picked[0] : picked;
+    } catch (err) {
+      if (err && err.name === "AbortError") {
+        return;
+      }
+      utils.showToast("Could not open file picker.", "warning");
+      return;
+    }
+
+    if (!handle) return;
+
+    const hasPerm = await ensureReadWritePermission(handle, false);
+    if (!hasPerm) return;
+
+    let fileText = "";
+    try {
+      if (typeof handle.getFile === "function") {
+        const file = await handle.getFile();
+        fileText = await file.text();
+      }
+    } catch (_) {
+      fileText = "";
+    }
+
+    const parsed = parseCsvToEntries(fileText);
+
+    if (state.entries.length > 0) {
+      const existingSigs = new Set(state.entries.map(entrySignature));
+      const extraFromFile = parsed.entries.filter((item) => !existingSigs.has(entrySignature(item)));
+
+      if (extraFromFile.length > 0) {
+        utils.openConfirmModal(
+          "Merge Existing CSV?",
+          `"${handle.name || "This CSV file"}" already has ${extraFromFile.length} other record(s). Merge them with your current ${state.entries.length} record(s) and save to this same file?`,
+          async () => {
+            state.entries = [...state.entries, ...extraFromFile];
+            persistEntries();
+            renderRecords();
+            const wrote = await writeCsvToFileHandle(handle, { silent: false });
+            if (wrote) {
+              await setSyncedFileHandle(handle);
+              closeFileSyncModal();
+              utils.showToast(
+                `Merged & linked ${handle.name || "CSV file"} (${state.entries.length} record(s)).`,
+                "success"
+              );
+            }
+          }
+        );
+        return;
+      }
+
+      const wrote = await writeCsvToFileHandle(handle, { silent: false });
+      if (wrote) {
+        await setSyncedFileHandle(handle);
+        closeFileSyncModal();
+        utils.showToast(`Linked & saved to ${handle.name || "CSV file"}.`, "success");
+      }
+      return;
+    }
+
+    if (parsed.hasNonEmptyBeyondHeader) {
+      if (parsed.entries.length > 0) {
+        state.entries = parsed.entries;
+        persistEntries();
+        renderRecords();
+        await setSyncedFileHandle(handle);
+        closeFileSyncModal();
+        utils.showToast(
+          `Linked ${handle.name || "CSV file"} & loaded ${parsed.entries.length} record(s).`,
+          "success"
+        );
+        return;
+      }
+
+      utils.openConfirmModal(
+        "Overwrite Existing CSV?",
+        `"${handle.name || "This CSV file"}" already contains data that could not be imported. Overwrite it with current empty records?`,
+        async () => {
+          const wrote = await writeCsvToFileHandle(handle, { silent: false });
+          if (wrote) {
+            await setSyncedFileHandle(handle);
+            closeFileSyncModal();
+            utils.showToast(`Linked & updated ${handle.name || "CSV file"}.`, "success");
+          }
+        }
+      );
+      return;
+    }
+
+    const wrote = await writeCsvToFileHandle(handle, { silent: false });
+    if (wrote) {
+      await setSyncedFileHandle(handle);
+      closeFileSyncModal();
+      utils.showToast(`Linked ${handle.name || "CSV file"} for same-file sync.`, "success");
+    }
+  }
+
+  async function handleCreateSyncFile() {
+    if (!isFileSystemSyncSupported() || typeof window.showSaveFilePicker !== "function") {
+      refreshFileSyncModalUI();
+      utils.showToast("Creating a synced file is not supported in this browser context.", "warning");
+      return;
+    }
+
+    let handle = null;
+    try {
+      handle = await window.showSaveFilePicker({
+        suggestedName: `stock-lot-records-${utils.getLocalDateKey()}.csv`,
+        types: [
+          {
+            description: "CSV Spreadsheet",
+            accept: { "text/csv": [".csv"] }
+          }
+        ]
+      });
+    } catch (err) {
+      if (err && err.name === "AbortError") {
+        return;
+      }
+      utils.showToast("Could not open save file picker.", "warning");
+      return;
+    }
+
+    if (!handle) return;
+
+    const wrote = await writeCsvToFileHandle(handle, { silent: false });
+    if (wrote) {
+      await setSyncedFileHandle(handle);
+      closeFileSyncModal();
+      utils.showToast(`Created & linked ${handle.name || "CSV file"}.`, "success");
+    }
+  }
+
+  async function handleUnlinkFile() {
+    await setSyncedFileHandle(null);
+    utils.showToast("Linked CSV file unlinked.", "info");
+  }
+
+  function handleFallbackDownloadCsv() {
+    if (state.entries.length === 0) {
+      utils.showToast("No records to export yet.", "info");
+      return;
+    }
+    downloadCsvFile(buildCsvString());
+    closeFileSyncModal();
+    utils.showToast(`Downloaded snapshot CSV (${state.entries.length} record(s)).`, "success");
+  }
+
+  async function handleExportCsv() {
+    if (state.syncedFileHandle) {
+      const wrote = await writeCsvToFileHandle(state.syncedFileHandle, { silent: false });
+      if (wrote) {
+        utils.showToast(
+          `Saved latest records to ${state.syncedFileHandle.name || "linked CSV"}.`,
+          "success"
+        );
+      }
+      return;
+    }
+
+    if (isFileSystemSyncSupported()) {
+      openFileSyncModal();
+      return;
+    }
+
+    if (state.entries.length === 0) {
+      utils.showToast("No records to export yet.", "info");
+      return;
+    }
+
+    downloadCsvFile(buildCsvString());
+    utils.showToast(`Exported ${state.entries.length} record(s) to CSV.`, "success");
+  }
+
+  async function handleSaveExcel() {
+    if (!state.syncedFileHandle) {
+      openFileSyncModal();
+      return;
+    }
+
+    const wrote = await writeCsvToFileHandle(state.syncedFileHandle, { silent: false });
+    if (wrote) {
+      utils.showToast(
+        `Saved latest records to ${state.syncedFileHandle.name || "linked CSV"}.`,
+        "success"
+      );
+    }
+  }
+
+  function handleClearAll() {
+    if (state.entries.length === 0) {
+      utils.showToast("No records to clear.", "info");
+      return;
+    }
+
+    utils.openConfirmModal(
+      "Clear All Records?",
+      "This will permanently delete all saved stock entries.",
+      () => {
+        state.entries = [];
+        persistEntries();
+        if (dom.searchInput) dom.searchInput.value = "";
+        renderRecords();
+
+        if (state.syncedFileHandle) {
+          writeCsvToFileHandle(state.syncedFileHandle, { silent: true });
+        }
+
+        utils.showToast("All records cleared.", "info");
+      }
+    );
+  }
+
+  function bindEditRecordModalEvents() {
+    if (dom.closeEditRecordModalBtn) {
+      dom.closeEditRecordModalBtn.addEventListener("click", closeEditRecordModal);
+    }
+    if (dom.cancelEditRecordModalBtn) {
+      dom.cancelEditRecordModalBtn.addEventListener("click", closeEditRecordModal);
+    }
+    if (dom.saveEditRecordBtn) {
+      dom.saveEditRecordBtn.addEventListener("click", handleSaveEditedRecord);
+    }
+    if (dom.editRecordModal) {
+      dom.editRecordModal.addEventListener("click", (event) => {
+        if (event.target === dom.editRecordModal) {
+          closeEditRecordModal();
+        }
+      });
+    }
+    if (dom.editRecordColorSelect) {
+      dom.editRecordColorSelect.addEventListener("change", updateEditColorDot);
+      dom.editRecordColorSelect.addEventListener("input", updateEditColorDot);
+    }
+    if (dom.editRecordLotInput) {
+      dom.editRecordLotInput.addEventListener("input", () => {
+        applySanitizedValue(dom.editRecordLotInput, (val) =>
+          String(val || "").slice(0, LOT_MAX_LENGTH)
+        );
+      });
+      dom.editRecordLotInput.addEventListener("keydown", (event) => {
+        if (event.key === "Enter") {
+          event.preventDefault();
+          handleSaveEditedRecord();
+        }
+      });
+    }
+    if (dom.editRecordSizeInput) {
+      dom.editRecordSizeInput.addEventListener("input", () => {
+        applySanitizedValue(dom.editRecordSizeInput, (val) => String(val || "").toUpperCase());
+      });
+      dom.editRecordSizeInput.addEventListener("keydown", (event) => {
+        if (event.key === "Enter") {
+          event.preventDefault();
+          handleSaveEditedRecord();
+        }
+      });
+    }
+    if (dom.editRecordQtyInput) {
+      dom.editRecordQtyInput.addEventListener("input", () => {
+        applySanitizedValue(dom.editRecordQtyInput, (val) =>
+          String(val || "").replace(/\D/g, "").slice(0, 5)
+        );
+      });
+      dom.editRecordQtyInput.addEventListener("keydown", (event) => {
+        if (event.key === "Enter") {
+          event.preventDefault();
+          handleSaveEditedRecord();
+        }
+      });
+    }
+  }
+
+  function bindFileSyncModalEvents() {
+    if (dom.linkedFileLabel) {
+      dom.linkedFileLabel.addEventListener("click", openFileSyncModal);
+    }
+    if (dom.closeFileSyncModalBtn) {
+      dom.closeFileSyncModalBtn.addEventListener("click", closeFileSyncModal);
+    }
+    if (dom.cancelFileSyncModalBtn) {
+      dom.cancelFileSyncModalBtn.addEventListener("click", closeFileSyncModal);
+    }
+    if (dom.fileSyncModal) {
+      dom.fileSyncModal.addEventListener("click", (event) => {
+        if (event.target === dom.fileSyncModal) {
+          closeFileSyncModal();
+        }
+      });
+    }
+    if (dom.linkExistingFileBtn) {
+      dom.linkExistingFileBtn.addEventListener("click", handleLinkExistingFile);
+    }
+    if (dom.createSyncFileBtn) {
+      dom.createSyncFileBtn.addEventListener("click", handleCreateSyncFile);
+    }
+    if (dom.unlinkFileBtn) {
+      dom.unlinkFileBtn.addEventListener("click", handleUnlinkFile);
+    }
+    if (dom.fallbackDownloadCsvBtn) {
+      dom.fallbackDownloadCsvBtn.addEventListener("click", handleFallbackDownloadCsv);
+    }
+  }
+
+  function initRecords() {
+    if (dom.entryForm) {
+      dom.entryForm.addEventListener("submit", (event) => {
+        event.preventDefault();
+        saveEntry();
+      });
+    }
+    if (dom.searchInput) {
+      dom.searchInput.addEventListener("input", renderRecords);
+    }
+    if (dom.clearAllBtn) {
+      dom.clearAllBtn.addEventListener("click", handleClearAll);
+    }
+    if (dom.exportCsvBtn) {
+      dom.exportCsvBtn.addEventListener("click", handleExportCsv);
+    }
+    if (dom.saveExcelBtn) {
+      dom.saveExcelBtn.addEventListener("click", handleSaveExcel);
+    }
+
+    bindEditRecordModalEvents();
+    bindFileSyncModalEvents();
+
+    if (typeof document !== "undefined" && typeof document.addEventListener === "function") {
+      document.addEventListener(
+        "keydown",
+        (event) => {
+          if (event.key !== "Escape") return;
+          if (dom.confirmModal && !dom.confirmModal.classList.contains("hidden")) {
+            return;
+          }
+          if (dom.editRecordModal && !dom.editRecordModal.classList.contains("hidden")) {
+            closeEditRecordModal();
+            return;
+          }
+          if (dom.fileSyncModal && !dom.fileSyncModal.classList.contains("hidden")) {
+            closeFileSyncModal();
+          }
+        },
+        true
+      );
+    }
+
+    updateLinkedFileUI();
+    restoreSyncedFileHandle();
+  }
+
+  app.records = {
+    saveEntry,
+    deleteEntry,
+    renderSummary,
+    renderRecords,
+    buildCsvString,
+    isFileSystemSyncSupported,
+    openEditRecordModal,
+    closeEditRecordModal,
+    openFileSyncModal,
+    closeFileSyncModal,
+    initRecords
+  };
+})();

@@ -1,0 +1,678 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport"
+    content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <title>Stock &amp; Lot Entry</title>
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Google Font: Inter -->
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="css/styles.css" />
+</head>
+
+<body class="min-h-[100dvh] text-slate-800 antialiased select-none flex flex-col">
+
+  <!-- Hidden File Inputs for Native Camera & Gallery -->
+  <input type="file" id="cameraFileInput" accept="image/*" capture="environment" class="hidden" />
+  <input type="file" id="galleryFileInput" accept="image/*" class="hidden" />
+
+  <!-- =================================================================== -->
+  <!-- TAB 1: ENTRY (PURE CALCULATOR)                                      -->
+  <!-- =================================================================== -->
+  <section id="tabEntry" class="max-w-md w-full mx-auto px-2.5 pt-2.5 pb-4 flex-grow">
+    <form id="entryForm" class="bg-white rounded-xl p-3 border border-slate-200 shadow-sm space-y-2.5" novalidate>
+
+      <!-- Scan & Upload Buttons (Above 1. Lot / Line No.) -->
+      <div class="grid grid-cols-2 gap-1.5">
+        <button type="button" id="scanBtn"
+          class="h-[30px] px-2 text-xs font-semibold rounded-lg bg-slate-900 text-white hover:bg-slate-800 active:scale-95 transition flex items-center justify-center gap-1.5">
+          <svg class="w-3.5 h-3.5 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+              d="M3 9a2 2 0 012-2h.93a2 2 0 001.664-.89l.812-1.22A2 2 0 0110.07 4h3.86a2 2 0 011.664.89l.812 1.22A2 2 0 0018.07 7H19a2 2 0 012 2v9a2 2 0 01-2 2H5a2 2 0 01-2-2V9z">
+            </path>
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 13a3 3 0 11-6 0 3 3 0 016 0z">
+            </path>
+          </svg>
+          <span id="scanBtnText">Scan</span>
+        </button>
+
+        <button type="button" id="uploadBtn"
+          class="h-[30px] px-2 text-xs font-semibold rounded-lg bg-indigo-50 text-indigo-700 border border-indigo-200 hover:bg-indigo-100 active:scale-95 transition flex items-center justify-center gap-1.5">
+          <svg class="w-3.5 h-3.5 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+              d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z">
+            </path>
+          </svg>
+          <span id="uploadBtnText">Upload</span>
+        </button>
+      </div>
+
+      <!-- 1. Lot / Line No. -->
+      <div>
+        <div class="flex items-center justify-between gap-2 mb-1">
+          <label for="lotInput" class="block text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+            1. Lot / Line No.
+          </label>
+          <button type="button" id="editLotPresetsBtn" aria-label="Edit Lot / Line presets"
+            class="h-[20px] px-2 text-[10px] font-semibold rounded border border-slate-300 bg-slate-50 text-slate-600 hover:bg-slate-100 active:scale-95 transition">
+            Edit
+          </button>
+        </div>
+        <input type="text" id="lotInput" placeholder="e.g. 2" autocomplete="off" required
+          class="w-full h-[28px] px-2.5 text-xs font-semibold border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 bg-slate-50 focus:bg-white select-text transition" />
+        <div id="lotPresetsContainer" class="grid grid-cols-7 gap-1 mt-1.5"></div>
+      </div>
+
+      <!-- 2. Size -->
+      <div>
+        <div class="flex items-center justify-between gap-2 mb-1">
+          <label for="sizeInput" class="block text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+            2. Size
+          </label>
+          <button type="button" id="editSizePresetsBtn" aria-label="Edit Size presets"
+            class="h-[20px] px-2 text-[10px] font-semibold rounded border border-slate-300 bg-slate-50 text-slate-600 hover:bg-slate-100 active:scale-95 transition">
+            Edit
+          </button>
+        </div>
+        <input type="text" id="sizeInput" placeholder="e.g. M" autocomplete="off" required
+          class="w-full h-[28px] px-2.5 text-xs font-semibold uppercase border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 bg-slate-50 focus:bg-white select-text transition" />
+        <div id="sizePresetsContainer" class="grid grid-cols-5 gap-1 mt-1.5"></div>
+      </div>
+
+      <!-- 3. Quantity / Pieces -->
+      <div class="pt-1.5 border-t border-slate-100">
+        <label for="qtyInput" class="block text-[11px] font-semibold uppercase tracking-wider text-slate-500 mb-1">
+          3. Quantity / Pieces
+        </label>
+        <input type="text" inputmode="numeric" pattern="[0-9]*" maxlength="5" id="qtyInput" placeholder="e.g. 120"
+          autocomplete="off" required
+          class="w-full h-[28px] px-2.5 text-xs font-bold border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 bg-slate-50 focus:bg-white select-text transition" />
+
+        <!-- 12-Col Split: Left 5 cols Quick Qty (23px) | Right 7 cols Number Pad (27px) -->
+        <div class="grid grid-cols-12 gap-1.5 mt-1.5 items-start">
+          <div class="col-span-5 bg-slate-50/80 p-1.5 rounded-lg border border-slate-200/80">
+            <div class="flex items-center justify-between gap-1 mb-1">
+              <span class="text-[9px] font-semibold uppercase text-slate-400 tracking-wider">Quick Qty</span>
+              <button type="button" id="editQuickQtyBtn" aria-label="Edit Quick Qty presets"
+                class="h-[18px] px-1.5 text-[9px] font-semibold rounded border border-slate-300 bg-white text-slate-600 hover:bg-slate-100 active:scale-95 transition">
+                Edit
+              </button>
+            </div>
+            <div id="qtyPresetsContainer" class="flex flex-col gap-1"></div>
+          </div>
+
+          <div class="col-span-7 bg-slate-50/80 p-1.5 rounded-lg border border-slate-200/80">
+            <span class="block text-[9px] font-semibold uppercase text-slate-400 tracking-wider mb-1">Number Pad</span>
+            <div class="grid grid-cols-3 gap-1">
+              <button type="button" data-digit="1"
+                class="num-btn h-[27px] text-xs font-bold rounded border border-slate-200 bg-white text-slate-800 hover:bg-slate-100 active:scale-95 transition">1</button>
+              <button type="button" data-digit="2"
+                class="num-btn h-[27px] text-xs font-bold rounded border border-slate-200 bg-white text-slate-800 hover:bg-slate-100 active:scale-95 transition">2</button>
+              <button type="button" data-digit="3"
+                class="num-btn h-[27px] text-xs font-bold rounded border border-slate-200 bg-white text-slate-800 hover:bg-slate-100 active:scale-95 transition">3</button>
+
+              <button type="button" data-digit="4"
+                class="num-btn h-[27px] text-xs font-bold rounded border border-slate-200 bg-white text-slate-800 hover:bg-slate-100 active:scale-95 transition">4</button>
+              <button type="button" data-digit="5"
+                class="num-btn h-[27px] text-xs font-bold rounded border border-slate-200 bg-white text-slate-800 hover:bg-slate-100 active:scale-95 transition">5</button>
+              <button type="button" data-digit="6"
+                class="num-btn h-[27px] text-xs font-bold rounded border border-slate-200 bg-white text-slate-800 hover:bg-slate-100 active:scale-95 transition">6</button>
+
+              <button type="button" data-digit="7"
+                class="num-btn h-[27px] text-xs font-bold rounded border border-slate-200 bg-white text-slate-800 hover:bg-slate-100 active:scale-95 transition">7</button>
+              <button type="button" data-digit="8"
+                class="num-btn h-[27px] text-xs font-bold rounded border border-slate-200 bg-white text-slate-800 hover:bg-slate-100 active:scale-95 transition">8</button>
+              <button type="button" data-digit="9"
+                class="num-btn h-[27px] text-xs font-bold rounded border border-slate-200 bg-white text-slate-800 hover:bg-slate-100 active:scale-95 transition">9</button>
+
+              <button type="button" id="clearQtyBtn"
+                class="h-[27px] text-[11px] font-bold rounded border border-rose-200 bg-rose-50 text-rose-600 hover:bg-rose-100 active:scale-95 transition">C</button>
+              <button type="button" data-digit="0"
+                class="num-btn h-[27px] text-xs font-bold rounded border border-slate-200 bg-white text-slate-800 hover:bg-slate-100 active:scale-95 transition">0</button>
+              <button type="button" id="backspaceQtyBtn" aria-label="Backspace"
+                class="h-[27px] text-xs font-bold rounded border border-amber-200 bg-amber-50 text-amber-700 hover:bg-amber-100 active:scale-95 transition">⌫</button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Submit Button -->
+      <button type="submit" id="saveEntryBtn"
+        class="w-full h-[34px] bg-indigo-600 hover:bg-indigo-700 active:scale-[0.99] transition text-white font-semibold text-xs rounded-lg shadow-sm">
+        + Save Entry
+      </button>
+
+      <!-- 4. Colour Section (Directly below + Save Entry) -->
+      <div class="pt-2 border-t border-slate-100">
+        <div class="flex items-center justify-between mb-1.5">
+          <span class="text-[11px] font-semibold uppercase tracking-wider text-slate-500">4. Colour</span>
+          <button type="button" id="customizeColorBtn"
+            class="h-[22px] px-2 text-[10px] font-semibold rounded border border-slate-300 bg-slate-50 text-slate-600 hover:bg-slate-100 active:scale-95 transition">
+            Customize
+          </button>
+        </div>
+        <div id="colorCardsGrid" class="grid grid-cols-4 gap-1.5"></div>
+      </div>
+    </form>
+  </section>
+
+  <!-- =================================================================== -->
+  <!-- TAB 2: ALL RECORDS (COMPACT)                                        -->
+  <!-- =================================================================== -->
+  <section id="tabRecords" class="hidden max-w-2xl w-full mx-auto px-2.5 pt-2.5 pb-4 space-y-2 flex-grow">
+
+    <!-- Compact Dark Header Card -->
+    <div class="bg-slate-900 text-white rounded-xl px-3 py-2 flex items-center justify-between gap-2 shadow-sm">
+      <div class="min-w-0">
+        <div class="flex items-center gap-1.5 flex-wrap">
+          <h1 class="text-xs font-bold tracking-tight truncate">All Records</h1>
+          <button type="button" id="linkedFileLabel"
+            class="hidden items-center gap-1 max-w-[170px] px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 hover:bg-emerald-500/30 active:scale-95 text-[10px] font-medium truncate transition"
+            title="Manage linked CSV file" aria-label="Manage linked CSV file">
+          </button>
+        </div>
+        <p class="text-[10px] text-slate-400 truncate">List-wise Stock &amp; Lot History</p>
+      </div>
+      <div class="flex items-center gap-1.5 shrink-0">
+        <button type="button" id="saveExcelBtn"
+          class="h-[26px] px-2.5 bg-indigo-600 hover:bg-indigo-500 active:scale-95 transition text-white text-[11px] font-semibold rounded-md flex items-center gap-1.5">
+          <span id="saveSyncDot" class="hidden w-1.5 h-1.5 rounded-full bg-emerald-400"></span>
+          <span>Save</span>
+        </button>
+        <button type="button" id="exportCsvBtn"
+          class="h-[26px] px-2.5 bg-emerald-600 hover:bg-emerald-500 active:scale-95 transition text-white text-[11px] font-semibold rounded-md flex items-center gap-1">
+          <svg class="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+              d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"></path>
+          </svg>
+          <span>Excel</span>
+        </button>
+      </div>
+    </div>
+
+    <!-- Compact 3-Column Summary Strip -->
+    <div class="grid grid-cols-3 gap-1.5">
+      <div class="bg-white rounded-xl px-2 py-1.5 border border-slate-200 shadow-sm text-center">
+        <p class="text-[9px] font-bold uppercase tracking-wide text-slate-500 whitespace-nowrap">TOTAL ENTRIES</p>
+        <p id="totalEntries" class="text-sm sm:text-base font-bold text-slate-900 leading-tight mt-0.5">0</p>
+      </div>
+
+      <div class="bg-white rounded-xl px-2 py-1.5 border border-emerald-200 shadow-sm text-center">
+        <p class="text-[9px] font-bold uppercase tracking-wide text-emerald-600 whitespace-nowrap">TODAY QTY</p>
+        <p id="todayQty" class="text-sm sm:text-base font-bold text-emerald-600 leading-tight mt-0.5">0</p>
+      </div>
+
+      <div class="bg-white rounded-xl px-2 py-1.5 border border-slate-200 shadow-sm text-center">
+        <p class="text-[9px] font-bold uppercase tracking-wide text-slate-500 whitespace-nowrap">TOTAL QTY</p>
+        <p id="totalQty" class="text-sm sm:text-base font-bold text-indigo-600 leading-tight mt-0.5">0</p>
+      </div>
+    </div>
+
+    <!-- Search + Full-Width 4px-Gap Table -->
+    <div class="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
+      <div class="px-2.5 py-2 border-b border-slate-200 bg-slate-50/60 flex items-center justify-between gap-2">
+        <input type="text" id="searchInput" placeholder="Search Lot, Size, Color, Date..."
+          class="flex-1 h-[26px] px-2.5 text-[11px] bg-white border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-indigo-500 select-text" />
+        <button type="button" id="clearAllBtn"
+          class="h-[26px] px-2.5 text-[11px] font-semibold text-rose-600 hover:bg-rose-50 active:scale-95 rounded-md border border-rose-200 transition whitespace-nowrap">
+          Clear All
+        </button>
+      </div>
+
+      <div class="overflow-x-auto px-1 py-1">
+        <table class="w-full text-center border-separate border-spacing-x-[4px] border-spacing-y-[4px]">
+          <thead>
+            <tr class="bg-slate-100 text-[10px] font-bold uppercase tracking-wider text-slate-600">
+              <th class="px-1 py-1 text-center whitespace-nowrap rounded">#</th>
+              <th class="px-1 py-1 text-center whitespace-nowrap rounded">Date &amp; Time</th>
+              <th class="px-1 py-1 text-center whitespace-nowrap rounded">Lot</th>
+              <th class="px-1 py-1 text-center whitespace-nowrap rounded">Size</th>
+              <th class="px-1 py-1 text-center whitespace-nowrap rounded">Color</th>
+              <th class="px-1 py-1 text-center whitespace-nowrap rounded">Qty</th>
+              <th class="px-1 py-1 text-center whitespace-nowrap rounded">Action</th>
+            </tr>
+          </thead>
+          <tbody id="entriesBody" class="text-[11px]"></tbody>
+        </table>
+      </div>
+
+      <div id="emptyState" class="hidden py-7 px-4 text-center">
+        <p id="emptyStateTitle" class="text-xs font-semibold text-slate-600">No entries yet</p>
+        <p id="emptyStateDesc" class="text-[11px] text-slate-400 mt-0.5">Add your first entry from the Entry tab.</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- =================================================================== -->
+  <!-- FIXED BOTTOM NAVIGATION BAR (h-[50px])                              -->
+  <!-- =================================================================== -->
+  <nav aria-label="Bottom Navigation"
+    class="bottom-nav fixed bottom-0 left-0 right-0 bg-white border-t border-slate-200 shadow-[0_-4px_12px_rgba(15,23,42,0.06)] z-30">
+    <div class="max-w-md mx-auto grid grid-cols-2 h-[50px]">
+      <button type="button" id="navEntryBtn"
+        class="flex flex-col items-center justify-center gap-0.5 text-indigo-600 border-t-2 border-indigo-600 bg-indigo-50/40 font-semibold transition">
+        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+            d="M9 7h6m0 10v-3m-3 3h.01M9 17h.01M9 14h.01M12 14h.01M15 11h.01M12 11h.01M9 11h.01M7 21h10a2 2 0 002-2V5a2 2 0 00-2-2H7a2 2 0 00-2 2v14a2 2 0 002 2z">
+          </path>
+        </svg>
+        <span class="text-[11px]">Entry</span>
+      </button>
+
+      <button type="button" id="navRecordsBtn"
+        class="flex flex-col items-center justify-center gap-0.5 text-slate-500 border-t-2 border-transparent hover:text-slate-800 font-medium transition">
+        <div class="relative">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 10h16M4 14h16M4 18h16">
+            </path>
+          </svg>
+          <span id="recordsBadge"
+            class="hidden absolute -top-1.5 -right-3 bg-indigo-600 text-white text-[9px] font-bold px-1.5 rounded-full leading-tight">0</span>
+        </div>
+        <span class="text-[11px]">All Records</span>
+      </button>
+    </div>
+  </nav>
+
+  <!-- =================================================================== -->
+  <!-- LIVE CAMERA MODAL (DESKTOP / FALLBACK)                              -->
+  <!-- =================================================================== -->
+  <div id="cameraModal" class="hidden fixed inset-0 z-50 bg-black flex-col" role="dialog" aria-modal="true"
+    aria-label="Camera Scanner">
+    <div class="flex items-center justify-between px-4 py-3 bg-black/80 text-white">
+      <span class="text-xs font-semibold">Point camera at cloth label</span>
+      <div class="flex items-center gap-2">
+        <button type="button" id="openApiKeyFromCamBtn" title="Set or Change Gemini API Key"
+          aria-label="Set Gemini API Key"
+          class="px-2.5 py-1 text-xs font-semibold bg-white/15 hover:bg-white/25 active:scale-95 rounded-md flex items-center gap-1 transition">
+          <svg class="w-3.5 h-3.5 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+              d="M15 7a2 2 0 012 2m4 0a6 6 0 01-7.743 5.743L11 17H9v2H7v2H4a1 1 0 01-1-1v-2.586a1 1 0 01.293-.707l5.964-5.964A6 6 0 1121 9z">
+            </path>
+          </svg>
+          <span>Key</span>
+        </button>
+        <button type="button" id="closeCameraBtn"
+          class="px-3 py-1 text-xs font-semibold bg-white/15 hover:bg-white/25 active:scale-95 rounded-md transition">
+          Close
+        </button>
+      </div>
+    </div>
+    <div class="flex-1 relative flex items-center justify-center overflow-hidden bg-black">
+      <video id="cameraVideo" autoplay playsinline muted class="w-full h-full object-cover"></video>
+      <div class="pointer-events-none absolute inset-0 flex items-center justify-center">
+        <div class="w-64 h-44 border-2 border-white/75 rounded-xl shadow-[0_0_0_9999px_rgba(0,0,0,0.35)]"></div>
+      </div>
+      <canvas id="cameraCanvas" class="hidden"></canvas>
+    </div>
+    <div
+      class="px-4 pt-3 pb-[max(1rem,env(safe-area-inset-bottom))] bg-black/85 border-t border-white/10 flex items-center justify-center gap-3">
+      <button type="button" id="switchCameraBtn"
+        class="h-10 px-3.5 text-xs font-semibold text-white bg-white/15 hover:bg-white/25 active:scale-95 rounded-lg flex items-center gap-1.5 transition">
+        <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+            d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15">
+          </path>
+        </svg>
+        <span>Switch</span>
+      </button>
+      <button type="button" id="capturePhotoBtn"
+        class="h-10 px-6 text-xs font-bold text-slate-900 bg-white hover:bg-slate-100 active:scale-95 rounded-full shadow-lg flex items-center gap-2 transition">
+        <span class="w-3 h-3 rounded-full bg-indigo-600"></span>
+        <span>Capture Label</span>
+      </button>
+    </div>
+  </div>
+
+  <!-- =================================================================== -->
+  <!-- HSV COLOUR CUSTOMIZER MODAL                                         -->
+  <!-- =================================================================== -->
+  <div id="colorModal"
+    class="hidden fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-[1px] items-center justify-center p-3" role="dialog"
+    aria-modal="true" aria-labelledby="colorModalTitle">
+    <div
+      class="bg-white rounded-xl border border-slate-200 shadow-xl w-full max-w-sm max-h-[90dvh] flex flex-col overflow-hidden">
+      <div class="px-3.5 py-2.5 border-b border-slate-200 flex items-center justify-between shrink-0">
+        <h2 id="colorModalTitle" class="text-xs font-bold text-slate-900 tracking-tight">Customize Colours</h2>
+        <button type="button" id="closeColorModalBtn" aria-label="Close colour customizer"
+          class="w-6 h-6 rounded-md text-slate-500 hover:text-slate-800 hover:bg-slate-100 flex items-center justify-center transition">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"></path>
+          </svg>
+        </button>
+      </div>
+
+      <div class="p-3.5 space-y-3 overflow-y-auto">
+        <!-- HSV Saturation/Value Box & Hue Bar -->
+        <div class="space-y-2.5">
+          <div id="hsvSvBox"
+            class="hsv-sv-box w-full h-36 rounded-lg border border-slate-300 cursor-crosshair select-none"
+            style="background-color: hsl(210, 100%, 50%);">
+            <div id="hsvSvCursor" class="hsv-sv-cursor" style="left: 100%; top: 0%;"></div>
+          </div>
+
+          <div id="hsvHueBar"
+            class="hsv-hue-bar w-full h-4 rounded-full border border-slate-300 cursor-pointer select-none">
+            <div id="hsvHueCursor" class="hsv-hue-cursor" style="left: 58.3%;"></div>
+          </div>
+        </div>
+
+        <!-- Preview Swatch + Hex & Name Inputs -->
+        <div class="flex items-end gap-2">
+          <div id="colorPreviewSwatch" class="w-9 h-[30px] rounded-md border border-slate-300 shadow-inner shrink-0"
+            style="background-color: #1E3A8A;"></div>
+          <div class="w-24 shrink-0">
+            <label for="customColorHexInput"
+              class="block text-[10px] font-semibold uppercase tracking-wider text-slate-500 mb-0.5">Hex</label>
+            <input type="text" id="customColorHexInput" maxlength="7" placeholder="#1E3A8A" autocomplete="off"
+              spellcheck="false"
+              class="w-full h-[30px] px-2 text-xs font-mono font-semibold uppercase border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 bg-slate-50 focus:bg-white select-text transition" />
+          </div>
+          <div class="flex-1 min-w-0">
+            <label for="customColorNameInput"
+              class="block text-[10px] font-semibold uppercase tracking-wider text-slate-500 mb-0.5">Name</label>
+            <input type="text" id="customColorNameInput" maxlength="24" placeholder="e.g. Royal Blue" autocomplete="off"
+              class="w-full h-[30px] px-2 text-xs font-semibold border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 bg-slate-50 focus:bg-white select-text transition" />
+          </div>
+        </div>
+
+        <!-- Modal Actions -->
+        <div class="flex items-center gap-1.5">
+          <button type="button" id="saveCustomColorBtn"
+            class="flex-1 h-[32px] px-3 bg-indigo-600 hover:bg-indigo-700 active:scale-[0.99] transition text-white text-xs font-semibold rounded-lg shadow-sm">
+            Save Colour
+          </button>
+          <button type="button" id="resetColorsBtn"
+            class="h-[32px] px-2.5 bg-slate-100 hover:bg-slate-200 active:scale-95 transition text-slate-700 border border-slate-300 text-[11px] font-semibold rounded-lg">
+            Reset
+          </button>
+        </div>
+
+        <!-- Existing Colours Management List -->
+        <div class="pt-2 border-t border-slate-100">
+          <span class="block text-[10px] font-semibold uppercase tracking-wider text-slate-500 mb-1.5">Saved
+            Colours</span>
+          <div id="customColorsManageList" class="space-y-1 max-h-36 overflow-y-auto pr-0.5"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- =================================================================== -->
+  <!-- SHARED PRESETS EDITOR MODAL (LOT / SIZE / QUICK QTY)                -->
+  <!-- =================================================================== -->
+  <div id="presetModal"
+    class="hidden fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-[1px] items-center justify-center p-3" role="dialog"
+    aria-modal="true" aria-labelledby="presetModalTitle">
+    <div
+      class="bg-white rounded-xl border border-slate-200 shadow-xl w-full max-w-xs max-h-[90dvh] flex flex-col overflow-hidden">
+      <div class="px-3.5 py-2.5 border-b border-slate-200 flex items-start justify-between gap-2 shrink-0">
+        <div class="min-w-0">
+          <h2 id="presetModalTitle" class="text-xs font-bold text-slate-900 tracking-tight">Edit Presets</h2>
+          <p id="presetModalDesc" class="text-[11px] text-slate-500 mt-0.5 leading-snug"></p>
+        </div>
+        <button type="button" id="closePresetModalBtn" aria-label="Close preset editor"
+          class="w-6 h-6 rounded-md text-slate-500 hover:text-slate-800 hover:bg-slate-100 flex items-center justify-center shrink-0 transition">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"></path>
+          </svg>
+        </button>
+      </div>
+
+      <div class="p-3.5 space-y-3 overflow-y-auto">
+        <div>
+          <span class="block text-[10px] font-semibold uppercase tracking-wider text-slate-500 mb-1.5">Current Presets</span>
+          <div id="presetEditList" class="space-y-1.5 max-h-48 overflow-y-auto pr-0.5"></div>
+        </div>
+
+        <div class="pt-2 border-t border-slate-100">
+          <label for="newPresetInput"
+            class="block text-[10px] font-semibold uppercase tracking-wider text-slate-500 mb-1">Add New Preset</label>
+          <div class="flex items-center gap-1.5">
+            <input type="text" id="newPresetInput" placeholder="Enter value" autocomplete="off"
+              class="flex-1 min-w-0 h-[30px] px-2.5 text-xs font-bold border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 bg-slate-50 focus:bg-white select-text transition" />
+            <button type="button" id="addPresetBtn"
+              class="h-[30px] px-3 text-xs font-semibold text-indigo-700 bg-indigo-50 hover:bg-indigo-100 active:scale-95 border border-indigo-200 rounded-md transition shrink-0">
+              Add
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <div class="px-3.5 py-2.5 border-t border-slate-200 bg-slate-50/60 flex items-center gap-1.5 shrink-0">
+        <button type="button" id="resetPresetBtn"
+          class="h-[30px] px-2.5 text-[11px] font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 active:scale-95 border border-slate-300 rounded-lg transition">
+          Reset
+        </button>
+        <button type="button" id="cancelPresetModalBtn"
+          class="flex-1 h-[30px] px-2.5 text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 active:scale-95 rounded-lg transition">
+          Cancel
+        </button>
+        <button type="button" id="savePresetBtn"
+          class="flex-1 h-[30px] px-2.5 text-xs font-semibold text-white bg-indigo-600 hover:bg-indigo-700 active:scale-95 rounded-lg shadow-sm transition">
+          Save
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- =================================================================== -->
+  <!-- EDIT RECORD MODAL                                                   -->
+  <!-- =================================================================== -->
+  <div id="editRecordModal"
+    class="hidden fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-[1px] items-center justify-center p-3" role="dialog"
+    aria-modal="true" aria-labelledby="editRecordModalTitle">
+    <div
+      class="bg-white rounded-xl border border-slate-200 shadow-xl w-full max-w-xs max-h-[90dvh] flex flex-col overflow-hidden">
+      <div class="px-3.5 py-2.5 border-b border-slate-200 flex items-center justify-between gap-2 shrink-0">
+        <h2 id="editRecordModalTitle" class="text-xs font-bold text-slate-900 tracking-tight">Edit Record</h2>
+        <button type="button" id="closeEditRecordModalBtn" aria-label="Close edit record dialog"
+          class="w-6 h-6 rounded-md text-slate-500 hover:text-slate-800 hover:bg-slate-100 flex items-center justify-center shrink-0 transition">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"></path>
+          </svg>
+        </button>
+      </div>
+
+      <div class="p-3.5 space-y-2.5 overflow-y-auto">
+        <div>
+          <label for="editRecordLotInput"
+            class="block text-[10px] font-semibold uppercase tracking-wider text-slate-500 mb-1">Lot / Line No.</label>
+          <input type="text" id="editRecordLotInput" maxlength="24" placeholder="e.g. 2" autocomplete="off"
+            class="w-full h-[30px] px-2.5 text-xs font-semibold border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 bg-slate-50 focus:bg-white select-text transition" />
+        </div>
+
+        <div>
+          <label for="editRecordSizeInput"
+            class="block text-[10px] font-semibold uppercase tracking-wider text-slate-500 mb-1">Size</label>
+          <input type="text" id="editRecordSizeInput" placeholder="e.g. M" autocomplete="off"
+            class="w-full h-[30px] px-2.5 text-xs font-semibold uppercase border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 bg-slate-50 focus:bg-white select-text transition" />
+        </div>
+
+        <div>
+          <label for="editRecordColorSelect"
+            class="block text-[10px] font-semibold uppercase tracking-wider text-slate-500 mb-1">Colour</label>
+          <div class="flex items-center gap-2">
+            <span id="editRecordColorDot"
+              class="w-6 h-[30px] rounded-md border border-slate-300 shadow-inner shrink-0"
+              style="background-color: #D4EBF2;"></span>
+            <select id="editRecordColorSelect"
+              class="flex-1 min-w-0 h-[30px] px-2 text-xs font-semibold border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 bg-slate-50 focus:bg-white transition"></select>
+          </div>
+        </div>
+
+        <div>
+          <label for="editRecordQtyInput"
+            class="block text-[10px] font-semibold uppercase tracking-wider text-slate-500 mb-1">Quantity / Pieces</label>
+          <input type="text" id="editRecordQtyInput" inputmode="numeric" pattern="[0-9]*" maxlength="5"
+            placeholder="e.g. 120" autocomplete="off"
+            class="w-full h-[30px] px-2.5 text-xs font-bold border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 bg-slate-50 focus:bg-white select-text transition" />
+        </div>
+      </div>
+
+      <div class="px-3.5 py-2.5 border-t border-slate-200 bg-slate-50/60 flex items-center gap-1.5 shrink-0">
+        <button type="button" id="cancelEditRecordModalBtn"
+          class="flex-1 h-[30px] px-2.5 text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 active:scale-95 rounded-lg transition">
+          Cancel
+        </button>
+        <button type="button" id="saveEditRecordBtn"
+          class="flex-1 h-[30px] px-2.5 text-xs font-semibold text-white bg-indigo-600 hover:bg-indigo-700 active:scale-95 rounded-lg shadow-sm transition">
+          Save Changes
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- =================================================================== -->
+  <!-- FILE SYNC MODAL (SINGLE-FILE CSV OVERWRITE)                         -->
+  <!-- =================================================================== -->
+  <div id="fileSyncModal"
+    class="hidden fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-[1px] items-center justify-center p-3" role="dialog"
+    aria-modal="true" aria-labelledby="fileSyncModalTitle">
+    <div
+      class="bg-white rounded-xl border border-slate-200 shadow-xl w-full max-w-xs max-h-[90dvh] flex flex-col overflow-hidden">
+      <div class="px-3.5 py-2.5 border-b border-slate-200 flex items-center justify-between gap-2 shrink-0">
+        <h2 id="fileSyncModalTitle" class="text-xs font-bold text-slate-900 tracking-tight">Same-File CSV Sync</h2>
+        <button type="button" id="closeFileSyncModalBtn" aria-label="Close file sync dialog"
+          class="w-6 h-6 rounded-md text-slate-500 hover:text-slate-800 hover:bg-slate-100 flex items-center justify-center shrink-0 transition">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"></path>
+          </svg>
+        </button>
+      </div>
+
+      <div class="p-3.5 space-y-3 overflow-y-auto">
+        <div id="fileSyncSupportedBox" class="space-y-2.5">
+          <p id="fileSyncStatusText"
+            class="text-[11px] text-slate-600 leading-relaxed bg-slate-50 border border-slate-200 rounded-lg p-2.5">
+            Link one CSV file so every Save, Entry, Edit, or Delete updates that exact same file instead of creating copies.
+          </p>
+
+          <div class="space-y-1.5">
+            <button type="button" id="linkExistingFileBtn"
+              class="w-full h-[32px] px-3 text-xs font-semibold text-white bg-indigo-600 hover:bg-indigo-700 active:scale-[0.99] rounded-lg shadow-sm transition">
+              Link Existing CSV File
+            </button>
+
+            <button type="button" id="createSyncFileBtn"
+              class="w-full h-[32px] px-3 text-xs font-semibold text-indigo-700 bg-indigo-50 hover:bg-indigo-100 active:scale-[0.99] border border-indigo-200 rounded-lg transition">
+              Create One CSV File Once
+            </button>
+
+            <button type="button" id="unlinkFileBtn"
+              class="hidden w-full h-[30px] px-3 text-[11px] font-semibold text-rose-600 bg-rose-50 hover:bg-rose-100 active:scale-[0.99] border border-rose-200 rounded-lg transition">
+              Unlink File
+            </button>
+          </div>
+        </div>
+
+        <div id="fileSyncUnsupportedBox" class="hidden space-y-2.5">
+          <div
+            class="text-[11px] text-amber-800 bg-amber-50 border border-amber-200 rounded-lg p-2.5 leading-relaxed space-y-1">
+            <p class="font-semibold">Same-file auto-overwrite is unavailable here.</p>
+            <p>
+              Browser security blocks overwriting an existing local file from <code class="font-mono">file://</code> or unsupported browsers. Open this page via <code class="font-mono">http://localhost</code> or <code class="font-mono">https://</code> in Chrome/Edge to link and overwrite a single CSV file automatically.
+            </p>
+          </div>
+
+          <button type="button" id="fallbackDownloadCsvBtn"
+            class="w-full h-[32px] px-3 text-xs font-semibold text-white bg-emerald-600 hover:bg-emerald-700 active:scale-[0.99] rounded-lg shadow-sm transition">
+            Download Snapshot CSV
+          </button>
+        </div>
+      </div>
+
+      <div class="px-3.5 py-2.5 border-t border-slate-200 bg-slate-50/60 flex items-center justify-end shrink-0">
+        <button type="button" id="cancelFileSyncModalBtn"
+          class="w-full h-[30px] px-2.5 text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 active:scale-95 rounded-lg transition">
+          Close
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- =================================================================== -->
+  <!-- GEMINI API KEY MODAL                                                -->
+  <!-- =================================================================== -->
+  <div id="apiKeyModal"
+    class="hidden fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-[1px] items-center justify-center p-3" role="dialog"
+    aria-modal="true" aria-labelledby="apiKeyModalTitle">
+    <div class="bg-white rounded-xl border border-slate-200 shadow-xl w-full max-w-xs p-3.5 space-y-3">
+      <div>
+        <h2 id="apiKeyModalTitle" class="text-xs font-bold text-slate-900">Gemini API Key</h2>
+        <p class="text-[11px] text-slate-500 mt-0.5 leading-snug">
+          Enter your Google Gemini API key to scan cloth labels automatically. Stored locally in your browser.
+        </p>
+      </div>
+
+      <div>
+        <label for="apiKeyModalInput"
+          class="block text-[10px] font-semibold uppercase tracking-wider text-slate-500 mb-1">API Key</label>
+        <input type="password" id="apiKeyModalInput" placeholder="AIza..." autocomplete="off" spellcheck="false"
+          class="w-full h-[32px] px-2.5 text-xs font-mono border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 bg-slate-50 focus:bg-white select-text transition" />
+      </div>
+
+      <div class="flex items-center gap-1.5">
+        <button type="button" id="clearApiKeyModalBtn"
+          class="h-[30px] px-2.5 text-[11px] font-semibold text-rose-600 bg-rose-50 hover:bg-rose-100 active:scale-95 border border-rose-200 rounded-lg transition">
+          Clear
+        </button>
+        <button type="button" id="cancelApiKeyModalBtn"
+          class="flex-1 h-[30px] px-2.5 text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 active:scale-95 rounded-lg transition">
+          Cancel
+        </button>
+        <button type="button" id="saveApiKeyModalBtn"
+          class="flex-1 h-[30px] px-2.5 text-xs font-semibold text-white bg-indigo-600 hover:bg-indigo-700 active:scale-95 rounded-lg transition">
+          Save Key
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- =================================================================== -->
+  <!-- CONFIRMATION MODAL                                                  -->
+  <!-- =================================================================== -->
+  <div id="confirmModal"
+    class="hidden fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-[1px] items-center justify-center p-4" role="dialog"
+    aria-modal="true" aria-labelledby="confirmTitle">
+    <div class="bg-white rounded-xl border border-slate-200 shadow-xl w-full max-w-xs p-4 space-y-3">
+      <div>
+        <h3 id="confirmTitle" class="text-sm font-bold text-slate-900">Confirm Action</h3>
+        <p id="confirmMessage" class="text-xs text-slate-600 mt-1 leading-relaxed">Are you sure you want to proceed?</p>
+      </div>
+      <div class="flex items-center justify-end gap-2 pt-1">
+        <button type="button" id="confirmCancelBtn"
+          class="h-[30px] px-3 text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 active:scale-95 rounded-lg transition">
+          Cancel
+        </button>
+        <button type="button" id="confirmOkBtn"
+          class="h-[30px] px-3 text-xs font-semibold text-white bg-rose-600 hover:bg-rose-700 active:scale-95 rounded-lg transition">
+          Confirm
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- =================================================================== -->
+  <!-- TOAST CONTAINER (ABOVE BOTTOM NAV)                                  -->
+  <!-- =================================================================== -->
+  <div id="toastContainer"
+    class="fixed bottom-16 left-1/2 -translate-x-1/2 z-[60] w-[calc(100%-1.5rem)] max-w-sm pointer-events-none flex flex-col items-center gap-1.5">
+  </div>
+
+  <!-- =================================================================== -->
+  <!-- MODULAR SCRIPTS (classic defer for file:// & HTTP compatibility)    -->
+  <!-- =================================================================== -->
+  <script defer src="js/config.js"></script>
+  <script defer src="js/utils.js"></script>
+  <script defer src="js/presets-keypad.js"></script>
+  <script defer src="js/color-picker.js"></script>
+  <script defer src="js/camera-ocr.js"></script>
+  <script defer src="js/records.js"></script>
+  <script defer src="js/app.js"></script>
+</body>
+
+</html>
