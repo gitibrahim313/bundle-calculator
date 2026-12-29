@@ -14,11 +14,9 @@
   <link rel="manifest" href="manifest.webmanifest" />
   <link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png" />
   <link rel="apple-touch-icon" href="icons/apple-touch-icon.png" />
-  <!-- Tailwind CSS -->
-  <script src="https://cdn.tailwindcss.com"></script>
-  <!-- Google Font: Inter -->
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="css/styles.css?v=6" />
+  <!-- Tailwind CSS (Offline Local Bundle) -->
+  <link rel="stylesheet" href="css/tailwind-offline.css?v=7" />
+  <link rel="stylesheet" href="css/styles.css?v=7" />
 </head>
 
 <body class="min-h-[100dvh] text-slate-800 antialiased select-none flex flex-col">
@@ -72,6 +70,27 @@
           </svg>
           <span id="uploadBtnText">Upload</span>
         </button>
+      </div>
+
+      <!-- 0. Item / Category -->
+      <div>
+        <div class="flex items-center justify-between gap-2 mb-1">
+          <span class="block text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+            Item / Category
+          </span>
+          <button type="button" id="editItemPresetsBtn" aria-label="Edit Item / Category presets"
+            class="h-[20px] px-2 text-[10px] font-semibold rounded border border-slate-300 bg-slate-50 text-slate-600 hover:bg-slate-100 active:scale-95 transition">
+            Edit
+          </button>
+        </div>
+        <div id="itemCategoryGroup" class="grid gap-1.5" style="grid-template-columns: repeat(5, minmax(0, 1fr));">
+          <button type="button" data-item="T-Shirt"
+            class="item-cat-btn h-[24px] text-[11px] font-normal rounded-md border border-indigo-600 bg-indigo-600 text-white active:scale-95 transition">T-Shirt</button>
+          <button type="button" data-item="Lower"
+            class="item-cat-btn h-[24px] text-[11px] font-normal rounded-md border border-slate-300 bg-slate-50 text-slate-700 hover:bg-slate-100 active:scale-95 transition">Lower</button>
+          <button type="button" data-item="Sando"
+            class="item-cat-btn h-[24px] text-[11px] font-normal rounded-md border border-slate-300 bg-slate-50 text-slate-700 hover:bg-slate-100 active:scale-95 transition">Sando</button>
+        </div>
       </div>
 
       <!-- 1. Lot / Line No. -->
@@ -270,6 +289,13 @@
       <!-- Collapsible Filter Panel -->
       <div id="filterPanel" class="hidden px-2.5 py-2 border-b border-slate-200 bg-slate-50/90 space-y-2">
         <div class="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
+          <div>
+            <label for="filterItemSelect" class="block text-[9px] font-bold uppercase tracking-wider text-slate-500 mb-0.5">Item</label>
+            <select id="filterItemSelect"
+              class="w-full h-[26px] px-1.5 text-[11px] font-semibold bg-white border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-indigo-500">
+              <option value="">All Items</option>
+            </select>
+          </div>
           <div>
             <label for="filterLotSelect" class="block text-[9px] font-bold uppercase tracking-wider text-slate-500 mb-0.5">Lot</label>
             <select id="filterLotSelect"
@@ -763,13 +789,13 @@
   <!-- =================================================================== -->
   <!-- MODULAR SCRIPTS (classic defer for file:// & HTTP compatibility)    -->
   <!-- =================================================================== -->
-  <script defer src="js/config.js?v=6"></script>
-  <script defer src="js/utils.js?v=6"></script>
-  <script defer src="js/presets-keypad.js?v=6"></script>
-  <script defer src="js/color-picker.js?v=6"></script>
-  <script defer src="js/camera-ocr.js?v=6"></script>
-  <script defer src="js/records.js?v=6"></script>
-  <script defer src="js/app.js?v=6"></script>
+  <script defer src="js/config.js?v=9"></script>
+  <script defer src="js/utils.js?v=7"></script>
+  <script defer src="js/presets-keypad.js?v=7"></script>
+  <script defer src="js/color-picker.js?v=7"></script>
+  <script defer src="js/camera-ocr.js?v=7"></script>
+  <script defer src="js/records.js?v=9"></script>
+  <script defer src="js/app.js?v=7"></script>
 </body>
 
 </html>

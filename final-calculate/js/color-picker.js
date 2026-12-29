@@ -66,11 +66,12 @@
       card.setAttribute("aria-pressed", isSelected ? "true" : "false");
       card.title = color.name || safeHex;
       card.className = [
-        "rounded-lg px-1.5 py-1.5 border text-left flex items-center gap-1.5 transition active:scale-95 min-w-0",
+        "rounded-lg px-1.5 py-2 border text-left flex items-center gap-1.5 transition active:scale-95 min-w-0",
         isSelected
           ? "border-indigo-600 bg-indigo-50/70 ring-2 ring-indigo-500/30 text-indigo-950"
           : "border-slate-200 bg-white hover:bg-slate-50 text-slate-700"
       ].join(" ");
+      card.style.minHeight = "38px";
 
       const dot = document.createElement("span");
       dot.className = "w-3.5 h-3.5 rounded-full shrink-0 border border-slate-300/80";

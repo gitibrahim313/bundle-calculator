@@ -53,7 +53,65 @@
     return next;
   }
 
+  function getAndroidBridge() {
+    if (
+      typeof window !== "undefined" &&
+      window.AndroidStockBridge &&
+      typeof window.AndroidStockBridge.writeLinkedCsv === "function"
+    ) {
+      return window.AndroidStockBridge;
+    }
+    return null;
+  }
+
+  function createAndroidHandle(name, initialText) {
+    const bridge = getAndroidBridge();
+    return {
+      name: name || "stock-lot-records.csv",
+      isAndroidBridge: true,
+      async queryPermission() { return "granted"; },
+      async requestPermission() { return "granted"; },
+      async getFile() {
+        return { async text() { return initialText || ""; } };
+      },
+      async createWritable() {
+        let buffer = "";
+        return {
+          async write(data) { buffer = String(data ?? ""); },
+          async close() {
+            if (!bridge || !bridge.writeLinkedCsv(buffer)) {
+              throw new Error("Android write failed");
+            }
+          }
+        };
+      }
+    };
+  }
+
+  function callAndroidPicker(methodName, ...args) {
+    const bridge = getAndroidBridge();
+    if (!bridge || typeof bridge[methodName] !== "function") {
+      return Promise.resolve({ ok: false, error: "unavailable" });
+    }
+    return new Promise((resolve) => {
+      const cbName = "__stockAndroidCb_" + Date.now() + "_" + Math.random().toString(36).slice(2, 6);
+      window[cbName] = (result) => {
+        try { delete window[cbName]; } catch (_) { window[cbName] = undefined; }
+        resolve(result || { ok: false, error: "empty" });
+      };
+      try {
+        bridge[methodName](...args, cbName);
+      } catch (err) {
+        try { delete window[cbName]; } catch (_) { window[cbName] = undefined; }
+        resolve({ ok: false, error: "invoke_failed" });
+      }
+    });
+  }
+
   function isFileSystemSyncSupported() {
+    if (getAndroidBridge()) {
+      return true;
+    }
     return (
       typeof window !== "undefined" &&
       window.isSecureContext !== false &&
@@ -227,11 +285,28 @@
     if (dom.fileSyncModal && !dom.fileSyncModal.classList.contains("hidden")) {
       refreshFileSyncModalUI();
     }
-    await saveHandleToIndexedDb(state.syncedFileHandle);
+    if (!state.syncedFileHandle || !state.syncedFileHandle.isAndroidBridge) {
+      await saveHandleToIndexedDb(state.syncedFileHandle);
+    }
   }
 
   async function restoreSyncedFileHandle() {
     const startEpoch = handleChangeEpoch;
+    const bridge = getAndroidBridge();
+    if (bridge && typeof bridge.getLinkedFileName === "function") {
+      try {
+        const linkedName = String(bridge.getLinkedFileName() || "").trim();
+        if (linkedName && startEpoch === handleChangeEpoch && !state.syncedFileHandle) {
+          state.syncedFileHandle = createAndroidHandle(linkedName, "");
+          updateLinkedFileUI();
+          if (dom.fileSyncModal && !dom.fileSyncModal.classList.contains("hidden")) {
+            refreshFileSyncModalUI();
+          }
+          return;
+        }
+      } catch (_) { }
+    }
+
     const savedHandle = await loadHandleFromIndexedDb();
     if (startEpoch !== handleChangeEpoch || state.syncedFileHandle) {
       return;
@@ -533,21 +608,25 @@
 
   function renderSummary() {
     const totalCount = state.entries.length;
+    const filtered = getFilteredEntries();
+    const filteredCount = filtered.length;
     const todayKey = utils.getLocalDateKey();
     let todaySum = 0;
     let totalSum = 0;
 
     for (let i = 0; i < totalCount; i += 1) {
       const entry = state.entries[i];
-      const qty = Number(entry.qty) || 0;
-      totalSum += qty;
       if (entry.dateKey === todayKey) {
-        todaySum += qty;
+        todaySum += Number(entry.qty) || 0;
       }
     }
 
+    for (let i = 0; i < filteredCount; i += 1) {
+      totalSum += Number(filtered[i].qty) || 0;
+    }
+
     if (dom.totalEntries) {
-      dom.totalEntries.textContent = totalCount.toLocaleString();
+      dom.totalEntries.textContent = filteredCount.toLocaleString();
     }
     if (dom.todayQty) {
       dom.todayQty.textContent = todaySum.toLocaleString();
@@ -786,10 +865,17 @@
     dateTd.textContent = entry.displayDateTime || utils.formatDateTime(entry.timestamp);
     tr.appendChild(dateTd);
 
-    // Lot
+    // Lot (+ optional Item badge)
     const lotTd = document.createElement("td");
     lotTd.className = `${cellClass} font-bold text-slate-800`;
-    lotTd.textContent = entry.lot || "";
+    if (entry.item) {
+      const itemSpan = document.createElement("span");
+      itemSpan.className =
+        "inline-block mr-1 px-1 py-0.5 rounded bg-indigo-50 text-indigo-700 font-semibold text-[9px] align-middle";
+      itemSpan.textContent = entry.item;
+      lotTd.appendChild(itemSpan);
+    }
+    lotTd.appendChild(document.createTextNode(entry.lot || ""));
     tr.appendChild(lotTd);
 
     // Size
@@ -884,12 +970,14 @@
   }
 
   function populateFilterOptions() {
+    const itemSet = new Set();
     const lotSet = new Set();
     const sizeSet = new Set();
     const colorSet = new Set();
     const dateSet = new Set();
 
     state.entries.forEach((entry) => {
+      if (entry.item) itemSet.add(String(entry.item).trim());
       if (entry.lot) lotSet.add(String(entry.lot).trim());
       if (entry.size) sizeSet.add(String(entry.size).trim().toUpperCase());
       if (entry.colorName) colorSet.add(String(entry.colorName).trim());
@@ -897,6 +985,12 @@
     });
 
     const sortAlphaNum = (a, b) => a.localeCompare(b, undefined, { numeric: true, sensitivity: "base" });
+
+    populateFilterSelect(
+      getEl("filterItemSelect"),
+      "All Items",
+      Array.from(itemSet).sort(sortAlphaNum).map((v) => ({ value: v, label: v }))
+    );
 
     populateFilterSelect(
       getEl("filterLotSelect"),
@@ -929,12 +1023,14 @@
 
   function getActiveFilters() {
     const searchInput = getEl("searchInput");
+    const itemSelect = getEl("filterItemSelect");
     const lotSelect = getEl("filterLotSelect");
     const sizeSelect = getEl("filterSizeSelect");
     const colorSelect = getEl("filterColorSelect");
     const dateSelect = getEl("filterDateSelect");
     return {
       query: (searchInput ? searchInput.value : "").trim().toLowerCase(),
+      item: itemSelect ? itemSelect.value : "",
       lot: lotSelect ? lotSelect.value : "",
       size: sizeSelect ? sizeSelect.value : "",
       color: colorSelect ? colorSelect.value : "",
@@ -944,7 +1040,7 @@
 
   function updateFilterIndicators(totalCount, filteredCount) {
     const filters = getActiveFilters();
-    const hasDropdownFilter = Boolean(filters.lot || filters.size || filters.color || filters.date);
+    const hasDropdownFilter = Boolean(filters.item || filters.lot || filters.size || filters.color || filters.date);
     const hasAnyFilter = hasDropdownFilter || Boolean(filters.query);
 
     const clearSearchBtn = getEl("clearSearchBtn");
@@ -974,23 +1070,27 @@
 
     const filterMatchCount = getEl("filterMatchCount");
     if (filterMatchCount) {
+      const filteredEntries = getFilteredEntries();
+      const filteredQtySum = filteredEntries.reduce((sum, entry) => sum + (Number(entry.qty) || 0), 0);
       if (totalCount === 0) {
         filterMatchCount.textContent = "No records saved yet";
       } else if (hasAnyFilter) {
-        filterMatchCount.textContent = `Showing ${filteredCount} of ${totalCount} record(s)`;
+        filterMatchCount.textContent = `Showing ${filteredCount} of ${totalCount} record(s) • Qty: ${filteredQtySum.toLocaleString()}`;
       } else {
-        filterMatchCount.textContent = `Showing all ${totalCount} record(s)`;
+        filterMatchCount.textContent = `Showing all ${totalCount} record(s) • Qty: ${filteredQtySum.toLocaleString()}`;
       }
     }
   }
 
   function resetAllFilters() {
     const searchInput = getEl("searchInput");
+    const itemSelect = getEl("filterItemSelect");
     const lotSelect = getEl("filterLotSelect");
     const sizeSelect = getEl("filterSizeSelect");
     const colorSelect = getEl("filterColorSelect");
     const dateSelect = getEl("filterDateSelect");
     if (searchInput) searchInput.value = "";
+    if (itemSelect) itemSelect.value = "";
     if (lotSelect) lotSelect.value = "";
     if (sizeSelect) sizeSelect.value = "";
     if (colorSelect) colorSelect.value = "";
@@ -1033,6 +1133,9 @@
   function getFilteredEntries() {
     const filters = getActiveFilters();
     return state.entries.filter((entry) => {
+      if (filters.item && String(entry.item || "").trim() !== filters.item) {
+        return false;
+      }
       if (filters.lot && String(entry.lot || "").trim() !== filters.lot) {
         return false;
       }
@@ -1048,6 +1151,7 @@
       if (filters.query) {
         const displayDate = entry.displayDateTime || utils.formatDateTime(entry.timestamp);
         const haystack = [
+          entry.item || "",
           entry.lot,
           entry.size,
           entry.colorName,
@@ -1157,6 +1261,7 @@
       timestamp: now.toISOString(),
       dateKey: utils.getLocalDateKey(now),
       displayDateTime: utils.formatDateTime(now),
+      item: state.selectedItem || "T-Shirt",
       lot,
       size,
       colorName: selectedColor && selectedColor.name ? selectedColor.name : "Default",
@@ -1201,30 +1306,43 @@
   }
 
   async function handleLinkExistingFile() {
-    if (!isFileSystemSyncSupported() || typeof window.showOpenFilePicker !== "function") {
+    const bridge = getAndroidBridge();
+    if (!bridge && (!isFileSystemSyncSupported() || typeof window.showOpenFilePicker !== "function")) {
       refreshFileSyncModalUI();
       utils.showToast("Linking an existing file is not supported in this browser context.", "warning");
       return;
     }
 
     let handle = null;
-    try {
-      const picked = await window.showOpenFilePicker({
-        multiple: false,
-        types: [
-          {
-            description: "CSV Spreadsheet",
-            accept: { "text/csv": [".csv"] }
-          }
-        ]
-      });
-      handle = Array.isArray(picked) ? picked[0] : picked;
-    } catch (err) {
-      if (err && err.name === "AbortError") {
+    if (bridge) {
+      const res = await callAndroidPicker("pickExistingCsv");
+      if (!res || !res.ok) {
+        if (res && res.error === "cancelled") {
+          return;
+        }
+        utils.showToast("Could not open CSV file.", "warning");
         return;
       }
-      utils.showToast("Could not open file picker.", "warning");
-      return;
+      handle = createAndroidHandle(res.name || "linked.csv", res.content || "");
+    } else {
+      try {
+        const picked = await window.showOpenFilePicker({
+          multiple: false,
+          types: [
+            {
+              description: "CSV Spreadsheet",
+              accept: { "text/csv": [".csv"] }
+            }
+          ]
+        });
+        handle = Array.isArray(picked) ? picked[0] : picked;
+      } catch (err) {
+        if (err && err.name === "AbortError") {
+          return;
+        }
+        utils.showToast("Could not open file picker.", "warning");
+        return;
+      }
     }
 
     if (!handle) return;
@@ -1315,16 +1433,35 @@
   }
 
   async function handleCreateSyncFile() {
-    if (!isFileSystemSyncSupported() || typeof window.showSaveFilePicker !== "function") {
+    const bridge = getAndroidBridge();
+    if (!bridge && (!isFileSystemSyncSupported() || typeof window.showSaveFilePicker !== "function")) {
       refreshFileSyncModalUI();
       utils.showToast("Creating a synced file is not supported in this browser context.", "warning");
+      return;
+    }
+
+    const suggestedName = `stock-lot-records-${utils.getLocalDateKey()}.csv`;
+
+    if (bridge) {
+      const res = await callAndroidPicker("createCsvFile", suggestedName, buildCsvString());
+      if (!res || !res.ok) {
+        if (res && res.error === "cancelled") {
+          return;
+        }
+        utils.showToast("Could not create CSV file.", "warning");
+        return;
+      }
+      const handle = createAndroidHandle(res.name || suggestedName, "");
+      await setSyncedFileHandle(handle);
+      closeFileSyncModal();
+      utils.showToast(`Created & linked ${handle.name || "CSV file"}.`, "success");
       return;
     }
 
     let handle = null;
     try {
       handle = await window.showSaveFilePicker({
-        suggestedName: `stock-lot-records-${utils.getLocalDateKey()}.csv`,
+        suggestedName,
         types: [
           {
             description: "CSV Spreadsheet",
@@ -1351,6 +1488,12 @@
   }
 
   async function handleUnlinkFile() {
+    const bridge = getAndroidBridge();
+    if (bridge && typeof bridge.unlinkCsvFile === "function") {
+      try {
+        bridge.unlinkCsvFile();
+      } catch (_) { }
+    }
     await setSyncedFileHandle(null);
     utils.showToast("Linked CSV file unlinked.", "info");
   }
@@ -1447,9 +1590,27 @@
     inputEl.value = "";
   }
 
-  function handleFallbackDownloadCsv() {
+  async function handleFallbackDownloadCsv() {
     if (state.entries.length === 0) {
       utils.showToast("No records to export yet.", "info");
+      return;
+    }
+    const bridge = getAndroidBridge();
+    if (bridge && typeof bridge.saveSnapshotCsv === "function") {
+      const suggestedName = `stock-lot-records-${utils.getLocalDateKey()}.csv`;
+      const res = await callAndroidPicker("saveSnapshotCsv", suggestedName, buildCsvString());
+      if (!res || !res.ok) {
+        if (res && res.error === "cancelled") {
+          return;
+        }
+        utils.showToast("Could not save CSV snapshot.", "warning");
+        return;
+      }
+      closeFileSyncModal();
+      utils.showToast(
+        `Saved snapshot CSV: ${res.name || suggestedName} (${state.entries.length} record(s)).`,
+        "success"
+      );
       return;
     }
     downloadCsvFile(buildCsvString());
@@ -1665,7 +1826,72 @@
     if (filterBtn) {
       filterBtn.addEventListener("click", toggleFilterPanel);
     }
+    const ITEM_PRESETS_KEY = "stock_lot_item_presets_v1";
+    const DEFAULT_ITEMS = ["T-Shirt", "Lower", "Sando"];
+
+    function getSavedItems() {
+      const raw = utils.safeGetItem(ITEM_PRESETS_KEY, null);
+      if (Array.isArray(raw) && raw.length) return raw;
+      if (typeof raw === "string") {
+        try {
+          const parsed = JSON.parse(raw);
+          if (Array.isArray(parsed) && parsed.length) return parsed;
+        } catch (_) {}
+      }
+      return [...DEFAULT_ITEMS];
+    }
+
+    function renderItemCategoryButtons() {
+      if (!dom.itemCategoryGroup) return;
+      const items = getSavedItems();
+      if (!items.includes(state.selectedItem)) {
+        state.selectedItem = items[0] || "T-Shirt";
+      }
+      dom.itemCategoryGroup.textContent = "";
+      items.forEach((item) => {
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.dataset.item = item;
+        const isActive = item === state.selectedItem;
+        btn.className = isActive
+          ? "item-cat-btn h-[24px] text-[11px] font-normal rounded-md border border-indigo-600 bg-indigo-600 text-white active:scale-95 transition truncate px-1"
+          : "item-cat-btn h-[24px] text-[11px] font-normal rounded-md border border-slate-300 bg-slate-50 text-slate-700 hover:bg-slate-100 active:scale-95 transition truncate px-1";
+        btn.textContent = item;
+        dom.itemCategoryGroup.appendChild(btn);
+      });
+    }
+
+    if (dom.itemCategoryGroup) {
+      renderItemCategoryButtons();
+      dom.itemCategoryGroup.addEventListener("click", (event) => {
+        const btn = event.target.closest("button[data-item]");
+        if (!btn) return;
+        state.selectedItem = btn.dataset.item || "T-Shirt";
+        renderItemCategoryButtons();
+      });
+    }
+
+    const editItemPresetsBtn = getEl("editItemPresetsBtn");
+    if (editItemPresetsBtn) {
+      editItemPresetsBtn.addEventListener("click", () => {
+        const current = getSavedItems().join(", ");
+        const input = window.prompt("Enter Item / Category names (comma separated):", current);
+        if (input === null) return;
+        const next = input
+          .split(",")
+          .map((s) => s.trim())
+          .filter(Boolean);
+        if (!next.length) {
+          utils.showToast("At least one item is required.", "warning");
+          return;
+        }
+        utils.safeSetItem(ITEM_PRESETS_KEY, JSON.stringify(next));
+        renderItemCategoryButtons();
+        utils.showToast("Item presets updated.", "success");
+      });
+    }
     [
+      getEl("filterItemSelect"),
       getEl("filterLotSelect"),
       getEl("filterSizeSelect"),
       getEl("filterColorSelect"),

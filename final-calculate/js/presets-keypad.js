@@ -239,7 +239,7 @@
 
   function renderLotPresets() {
     renderPresetButtons(dom.lotPresetsContainer, getPresets("lot"), {
-      heightClass: "h-[24px]",
+      heightClass: "h-[29px]",
       inactiveBgClass: "bg-slate-50",
       onSelect: (val) => {
         if (dom.lotInput) dom.lotInput.value = val;
@@ -247,12 +247,17 @@
         saveDraft();
       }
     });
+    if (dom.lotPresetsContainer) {
+      dom.lotPresetsContainer.querySelectorAll("button").forEach((btn) => {
+        btn.style.height = "29px";
+      });
+    }
     syncLotHighlight();
   }
 
   function renderSizePresets() {
     renderPresetButtons(dom.sizePresetsContainer, getPresets("size"), {
-      heightClass: "h-[24px]",
+      heightClass: "h-[29px]",
       inactiveBgClass: "bg-slate-50",
       onSelect: (val) => {
         if (dom.sizeInput) dom.sizeInput.value = val;
@@ -260,6 +265,11 @@
         saveDraft();
       }
     });
+    if (dom.sizePresetsContainer) {
+      dom.sizePresetsContainer.querySelectorAll("button").forEach((btn) => {
+        btn.style.height = "29px";
+      });
+    }
     syncSizeHighlight();
   }
 
